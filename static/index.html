@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Otaniemi Lunch Buffet &amp; Menu Board</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <div class="eyebrow">OTANIEMI CAMPUS • WEEKLY BUFFET &amp; STUDENT LUNCH</div>
+        <h1>Otaniemi Lunch Menu Board</h1>
+        <p class="subtitle">
+          Live English menus with real dish photos, Tietotekniikantalo €3.10 per-course meat piece limits, and automatic Pork vs. Pork-Free restaurant separation.
+        </p>
+      </div>
+      <div class="header-meta">
+        <div class="meta-pills">
+          <span class="meta-pill" id="week-badge">Week loading...</span>
+          <span class="meta-pill muted" id="updated-badge">Updating...</span>
+        </div>
+        <button id="refresh-btn" class="btn-primary" type="button">
+          <span class="btn-icon">↻</span> Refresh Live Menus
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Controls Bar -->
+    <section class="controls-card" aria-label="Menu navigation and filters">
+      <div class="day-tabs" id="day-tabs" role="tablist">
+        <button class="day-tab" data-view="Monday" type="button">Monday</button>
+        <button class="day-tab" data-view="Tuesday" type="button">Tuesday</button>
+        <button class="day-tab" data-view="Wednesday" type="button">Wednesday</button>
+        <button class="day-tab" data-view="Thursday" type="button">Thursday</button>
+        <button class="day-tab" data-view="Friday" type="button">Friday</button>
+        <button class="day-tab overview-tab" data-view="WEEKLY" type="button">📅 Full Week Overview</button>
+      </div>
+
+      <div class="filters-row">
+        <div class="filter-group">
+          <label for="price-filter">Price Tier</label>
+          <select id="price-filter">
+            <option value="all">All Prices</option>
+            <option value="budget">€3.10 / Course (Student)</option>
+            <option value="over10">€10+ Buffets</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="diet-filter">Diet Filter</label>
+          <select id="diet-filter">
+            <option value="all">All Dishes</option>
+            <option value="veg">Veg / Vegan Only</option>
+            <option value="G">Gluten-Free (G)</option>
+            <option value="L">Lactose-Free (L)</option>
+            <option value="M">Dairy-Free (M)</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="pork-scope">Pork Separation Rule</label>
+          <select id="pork-scope">
+            <option value="mains" selected>Main Courses Only (Default)</option>
+            <option value="anywhere">Include Soups &amp; Salads</option>
+          </select>
+        </div>
+
+        <div class="filter-group search-group">
+          <label for="search-input">Search Dishes</label>
+          <input id="search-input" type="search" placeholder="Search chicken, salmon, tofu, pasta..." />
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary KPI Strip -->
+    <section class="summary-strip" id="summary-strip" aria-live="polite"></section>
+
+    <!-- Loading Banner -->
+    <div id="loading-state" class="loading-box">
+      <div class="spinner"></div>
+      <div>
+        <strong>Fetching live menus &amp; food photos...</strong>
+        <p>Pulling weekly data from Sodexo, Mau-kas, and Waves by Dylan.</p>
+      </div>
+    </div>
+
+    <!-- Error Banner (if partial or full error) -->
+    <div id="error-banner" class="error-banner hidden"></div>
+
+    <!-- Daily View: Two Separated Tables -->
+    <section id="daily-view" class="hidden">
+      <!-- Table 1: Pork-Free Main Courses -->
+      <div class="table-section safe-section">
+        <div class="table-section-header safe-header">
+          <div class="section-title-wrap">
+            <span class="status-dot safe-dot"></span>
+            <div>
+              <h2 id="safe-table-title">Pork-Free Main Courses</h2>
+              <p id="safe-table-subtitle">Restaurants whose main courses today contain no pork.</p>
+            </div>
+          </div>
+          <span class="count-badge safe-count" id="safe-count-badge">0 restaurants</span>
+        </div>
+
+        <div class="table-scroll">
+          <table class="menu-table" aria-labelledby="safe-table-title">
+            <thead>
+              <tr>
+                <th class="col-restaurant">Restaurant &amp; Price</th>
+                <th class="col-mains">Main Courses &amp; Photos</th>
+                <th class="col-sides">Soups, Salads, Sides &amp; Desserts</th>
+              </tr>
+            </thead>
+            <tbody id="safe-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Table 2: Pork in Main Courses -->
+      <div class="table-section pork-section">
+        <div class="table-section-header pork-header">
+          <div class="section-title-wrap">
+            <span class="status-dot pork-dot"></span>
+            <div>
+              <h2 id="pork-table-title">Restaurants Serving Pork in Main Courses</h2>
+              <p id="pork-table-subtitle">Separated because at least one main course today contains confirmed or likely pork.</p>
+            </div>
+          </div>
+          <span class="count-badge pork-count" id="pork-count-badge">0 restaurants</span>
+        </div>
+
+        <div class="table-scroll">
+          <table class="menu-table" aria-labelledby="pork-table-title">
+            <thead>
+              <tr>
+                <th class="col-restaurant">Restaurant &amp; Pork Alert</th>
+                <th class="col-mains">Main Courses &amp; Photos</th>
+                <th class="col-sides">Soups, Salads, Sides &amp; Desserts</th>
+              </tr>
+            </thead>
+            <tbody id="pork-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full Week Overview Matrix -->
+    <section id="weekly-view" class="hidden">
+      <div class="table-section">
+        <div class="table-section-header neutral-header">
+          <div class="section-title-wrap">
+            <div>
+              <h2>Full Week Menu &amp; Pork Matrix (Mon–Fri)</h2>
+              <p>Click any day cell to jump directly to that day's separated dish-photo tables.</p>
+            </div>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="weekly-matrix" id="weekly-matrix"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dish Detail Modal -->
+  <div id="dish-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <button id="modal-close" class="modal-close" type="button" aria-label="Close modal">✕</button>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Data fetched live from Sodexo (Tietotekniikantalo &amp; Arvo), Mau-kas (Nova &amp; Maukas), and Waves by Dylan.</span>
+      <span>Food images via Bing Images (with Wikimedia/Openverse fallback) and direct Google Images links on every dish.</span>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

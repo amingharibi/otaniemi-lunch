@@ -1,0 +1,719 @@
+"""Live menu scrapers and concurrent orchestrator for all 5 Otaniemi lunch restaurants."""
+
+from __future__ import annotations
+
+import html
+import http.cookiejar
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from html.parser import HTMLParser
+from typing import Any
+
+from image_fetcher import enrich_dishes_with_images
+from pork_detector import analyze_dish
+from translator import clean_english_typos, translate_fi_to_en
+
+CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
+MENUS_CACHE_PATH = os.path.join(CACHE_DIR, "menus_cache.json")
+_CACHE_LOCK = threading.Lock()
+_CACHE_TTL_SECONDS = 900  # 15 minutes
+
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+FI_TO_EN_DAYS = {
+    "MAANANTAI": "Monday",
+    "TIISTAI": "Tuesday",
+    "KESKIVIIKKO": "Wednesday",
+    "TORSTAI": "Thursday",
+    "PERJANTAI": "Friday",
+}
+
+# Trailing diet/allergen tokens on Mau-kas menu lines (e.g., "G, M, SO, VS, (KO)" or "L, KA*")
+_MAUKAS_TRAILING_CODES_RE = re.compile(
+    r"(?:\s+(?:\(?(?:G|M|L|VL|VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|K)\)?\*?,?)+)+(?:\s*\*+)?\s*$"
+)
+_MAUKAS_INLINE_CODES_RE = re.compile(
+    r"\s+(?:\(?(?:G|M|L|VL|VEG|KA|KO|SO|VS|PA|PÄ|SE)\)?\*?,?\s*){2,}"
+)
+_PORTION_PARENS_RE = re.compile(
+    r"\s*\(\s*\d+\s*(?:pp\.?|pcs?\.?|kpl|pieces?|filee?t?(?:\s*per\s*portion|/annos)?|fillets?(?:\s*per\s*portion)?)\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _http_get_json(url: str, timeout: int = 12) -> Any:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (OtaniemiLunchBoard/1.0)"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class _MaukasContentParser(HTMLParser):
+    """Extracts <p> paragraphs inside the menu <div id="content..."> block."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.blocks: list[list[str]] = []
+        self._in_content_div = False
+        self._div_depth = 0
+        self._current_block: list[str] = []
+        self._in_p = False
+        self._p_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_dict = dict(attrs)
+        cls = attr_dict.get("class") or ""
+        if tag == "div":
+            if not self._in_content_div and "content" in cls.split():
+                self._in_content_div = True
+                self._div_depth = 1
+                self._current_block = []
+            elif self._in_content_div:
+                self._div_depth += 1
+        elif self._in_content_div and tag == "p":
+            self._in_p = True
+            self._p_parts = []
+        elif self._in_content_div and self._in_p and tag == "br":
+            self._p_parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._in_content_div and tag == "p" and self._in_p:
+            self._in_p = False
+            txt = html.unescape("".join(self._p_parts)).replace("\xa0", " ").strip()
+            if txt:
+                self._current_block.append(txt)
+        elif self._in_content_div and tag == "div":
+            self._div_depth -= 1
+            if self._div_depth <= 0:
+                self._in_content_div = False
+                if self._current_block:
+                    self.blocks.append(self._current_block)
+                    self._current_block = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_content_div and self._in_p:
+            self._p_parts.append(data)
+
+
+def _build_day_summary(dishes: list[dict]) -> dict[str, Any]:
+    mains = [d for d in dishes if d.get("is_main_course")]
+    others = [d for d in dishes if not d.get("is_main_course")]
+
+    pork_mains = [
+        {"title_en": d["title_en"], "pork_status": d["pork_status"], "reasons": d["pork_reasons"]}
+        for d in mains
+        if d.get("pork_status") in ("confirmed", "likely")
+    ]
+    pork_others = [
+        {"title_en": d["title_en"], "pork_status": d["pork_status"], "reasons": d["pork_reasons"]}
+        for d in others
+        if d.get("pork_status") in ("confirmed", "likely")
+    ]
+
+    meat_fish_mains = sum(
+        1
+        for d in mains
+        if d.get("protein_type") not in ("Vegan", "Vegetarian")
+    )
+    veg_mains = len(mains) - meat_fish_mains
+
+    return {
+        "has_pork_in_mains": len(pork_mains) > 0,
+        "has_pork_anywhere": (len(pork_mains) + len(pork_others)) > 0,
+        "pork_dishes_mains": pork_mains,
+        "pork_dishes_other": pork_others,
+        "main_count": len(mains),
+        "meat_fish_main_count": meat_fish_mains,
+        "veg_main_count": veg_mains,
+    }
+
+
+def _classify_sodexo_course(raw_category: str, title_en: str, title_fi: str) -> tuple[str, bool]:
+    cat_low = (raw_category or "").lower()
+    title_low = f"{title_en} {title_fi}".lower()
+    if "jälkiruoka" in cat_low or "dessert" in cat_low:
+        return "Dessert", False
+    if "keittolounas" in cat_low or "soup" in cat_low:
+        return "Soup", False
+    if "salaatti" in cat_low or "salad" in cat_low:
+        return "Daily Salad", False
+    if "subway" in title_low:
+        return "Sandwich / Subway", False
+    if "vegaani" in cat_low or "kasvis" in cat_low:
+        return "Veg / Vegan Main", True
+    if "grill" in cat_low:
+        return "Grill Main", True
+    if "bowl" in cat_low:
+        return "Bowl Main", True
+    if "buffet" in cat_low:
+        return "Buffet Main", True
+    return "Main Course", True
+
+
+def _scrape_sodexo(
+    rest_id: str,
+    name: str,
+    node_id: int,
+    url: str,
+    address: str,
+    hours: str,
+    price_tier: str,
+    price_summary: str,
+    student_price: str,
+    is_portion_limited: bool,
+) -> dict[str, Any]:
+    api_url = f"https://www.sodexo.fi/en/ruokalistat/output/weekly_json/{node_id}"
+    data = _http_get_json(api_url)
+    timeperiod = (data.get("timeperiod") or "").strip()
+    days_map: dict[str, dict[str, Any]] = {
+        day: {"date": day, "theme": "", "dishes": [], "summary": _build_day_summary([])}
+        for day in WEEKDAYS
+    }
+
+    for entry in data.get("mealdates") or []:
+        day_name = (entry.get("date") or "").strip()
+        if day_name not in days_map:
+            continue
+        courses = entry.get("courses") or {}
+        if isinstance(courses, dict):
+            ordered = [courses[k] for k in sorted(courses.keys(), key=lambda x: int(x) if str(x).isdigit() else 999)]
+        elif isinstance(courses, list):
+            ordered = courses
+        else:
+            ordered = []
+
+        dishes: list[dict[str, Any]] = []
+        for idx, c in enumerate(ordered):
+            title_fi = re.sub(r"\s*\n+\s*", ", ", (c.get("title_fi") or "").strip()).strip(" ,")
+            title_en_raw = re.sub(r"\s*\n+\s*", ", ", (c.get("title_en") or "").strip()).strip(" ,")
+            combined_check = f"{title_fi} {title_en_raw}".lower()
+            if not combined_check or "loppuunmyyty" in combined_check or "sold out" in combined_check:
+                continue
+
+            if title_en_raw:
+                title_en = clean_english_typos(title_en_raw)
+            else:
+                title_en = clean_english_typos(translate_fi_to_en(title_fi))
+
+            raw_cat = (c.get("category") or "").strip()
+            category_en, is_main = _classify_sodexo_course(raw_cat, title_en, title_fi)
+
+            # Diet codes
+            dc_str = c.get("dietcodes") or c.get("properties") or ""
+            diet_codes = [x.strip() for x in re.split(r"[,\s]+", dc_str) if x.strip()]
+
+            # Allergens & Recipes
+            add_info = c.get("additionalDietInfo") or {}
+            allergens_en = (add_info.get("allergens_en") or add_info.get("allergens") or "").strip()
+            allergens_fi = (add_info.get("allergens_fi") or "").strip()
+
+            recipes = c.get("recipes") or {}
+            ing_parts: list[str] = []
+            nutrients_parts: list[str] = []
+            if isinstance(recipes, dict):
+                for r in recipes.values():
+                    r_name = (r.get("name") or "").strip()
+                    r_ing = r.get("ingredients")
+                    if isinstance(r_ing, str) and r_ing.strip():
+                        ing_parts.append(f"{r_name}: {r_ing.strip()}")
+                    elif r_name:
+                        ing_parts.append(r_name)
+                    if isinstance(r.get("nutrients"), str) and r["nutrients"].strip() and not nutrients_parts:
+                        nutrients_parts.append(r["nutrients"].strip())
+            ingredients_text = " | ".join(ing_parts)
+
+            analysis = analyze_dish(
+                title_en=title_en,
+                title_fi=title_fi,
+                allergens=f"{allergens_en} {allergens_fi}",
+                ingredients=ingredients_text,
+                diet_codes=diet_codes,
+                raw_category=raw_cat,
+                is_portion_limited=is_portion_limited,
+                is_main_course=is_main,
+            )
+
+            # Clean parenthetical piece markers from display title when extracted into badge
+            display_title_en = _PORTION_PARENS_RE.sub("", title_en).strip() if analysis.get("piece_count") else title_en
+
+            dishes.append(
+                {
+                    "id": f"{rest_id}-{day_name[:3].lower()}-{idx}",
+                    "title_en": display_title_en,
+                    "title_fi": title_fi,
+                    "category": category_en,
+                    "raw_category": raw_cat,
+                    "is_main_course": is_main,
+                    "price": (c.get("price") or "").strip() or student_price,
+                    "diet_codes": diet_codes,
+                    "allergens_en": allergens_en,
+                    "ingredients_summary": ingredients_text[:900] if ingredients_text else "",
+                    "nutrients": nutrients_parts[0] if nutrients_parts else "",
+                    **analysis,
+                }
+            )
+
+        days_map[day_name]["dishes"] = dishes
+        days_map[day_name]["summary"] = _build_day_summary(dishes)
+
+    return {
+        "id": rest_id,
+        "name": name,
+        "url": url,
+        "address": address,
+        "hours": hours,
+        "price_tier": price_tier,
+        "price_summary": price_summary,
+        "student_price": student_price,
+        "is_portion_limited": is_portion_limited,
+        "timeperiod": timeperiod,
+        "status": "ok",
+        "error": None,
+        "days": days_map,
+    }
+
+
+def _classify_maukas_line(line_fi: str, main_idx_so_far: int) -> tuple[str, bool]:
+    low = line_fi.lower()
+    if "keitto" in low:
+        return "Soup", False
+    if "salaatti" in low:
+        return "Salad", False
+    if any(
+        k in low
+        for k in (
+            "rahka",
+            "piirakka",
+            "mousse",
+            "pannukak",
+            "kakku",
+            "vanukas",
+            "kiisseli",
+            "jäätelö",
+            "sorbet",
+            "crumble",
+        )
+    ):
+        return "Dessert", False
+    if "paistos" in low and any(f in low for f in ("raparperi", "omena", "marja", "kaura", "persikka", "mustikka", "puolukka", "luumu", "karviais")):
+        return "Dessert", False
+    if main_idx_so_far == 0:
+        return "Veg Main", True
+    return "Main Course", True
+
+
+def _scrape_maukas(
+    rest_id: str,
+    name: str,
+    page_url: str,
+    public_url: str,
+    address: str,
+    hours: str,
+) -> dict[str, Any]:
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    opener.addheaders = [("User-Agent", "Mozilla/5.0 (OtaniemiLunchBoard/1.0)")]
+    bootstrap_url = (
+        "https://www.mau-kas.fi/style_set_ext_id-muuttujan%20asettaja.html"
+        "?style_set_ext_id=6&redirect_url=" + urllib.parse.quote(page_url, safe="")
+    )
+    opener.open(bootstrap_url, timeout=12).read()
+    raw_html = opener.open(page_url, timeout=12).read().decode("utf-8", "ignore")
+
+    parser = _MaukasContentParser()
+    parser.feed(raw_html)
+
+    menu_paragraphs: list[str] = []
+    for block in parser.blocks:
+        joined = " ".join(block).upper()
+        if "MAANANTAI" in joined and "TIISTAI" in joined:
+            menu_paragraphs = block
+            break
+
+    if not menu_paragraphs:
+        raise RuntimeError(f"Could not find weekly menu block on {page_url}")
+
+    timeperiod = ""
+    current_day: str | None = None
+    day_lines: dict[str, list[str]] = {d: [] for d in WEEKDAYS}
+
+    for p in menu_paragraphs:
+        clean_p = re.sub(r"\s+", " ", p).strip()
+        if not clean_p:
+            continue
+        upper_p = clean_p.upper()
+        if upper_p.startswith("VIIKKO"):
+            timeperiod = clean_p
+            continue
+        if upper_p in FI_TO_EN_DAYS:
+            current_day = FI_TO_EN_DAYS[upper_p]
+            continue
+        if current_day:
+            day_lines[current_day].append(clean_p)
+
+    days_map: dict[str, dict[str, Any]] = {}
+    for day_name in WEEKDAYS:
+        dishes: list[dict[str, Any]] = []
+        main_seen = 0
+        for idx, line in enumerate(day_lines[day_name]):
+            # Extract trailing diet/allergen codes cleanly before translating
+            diet_codes: list[str] = []
+            m_trail = _MAUKAS_TRAILING_CODES_RE.search(line)
+            dish_fi = line
+            if m_trail:
+                code_str = m_trail.group(0)
+                diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", code_str)
+                dish_fi = line[: m_trail.start()].strip(" ,-*")
+            else:
+                # Sometimes extra side notes follow codes (e.g., "Feta-tomaattipasta L, VS* luomupapuja")
+                m_mid = _MAUKAS_INLINE_CODES_RE.search(line)
+                if m_mid:
+                    diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", m_mid.group(0))
+                    dish_fi = (line[: m_mid.start()] + " " + line[m_mid.end() :]).strip(" ,-*")
+
+            if not dish_fi:
+                continue
+
+            cat_en, is_main = _classify_maukas_line(dish_fi, main_seen)
+            if is_main:
+                main_seen += 1
+
+            title_en = clean_english_typos(translate_fi_to_en(dish_fi))
+            price_str = "€11.00" if cat_en == "Soup" else ("€12.00" if cat_en == "Salad" else ("€11.50" if cat_en == "Veg Main" else "€13.00 buffet (€11.70 student)"))
+
+            analysis = analyze_dish(
+                title_en=title_en,
+                title_fi=dish_fi,
+                allergens="",
+                ingredients="",
+                diet_codes=diet_codes,
+                raw_category=cat_en,
+                is_portion_limited=False,
+                is_main_course=is_main,
+            )
+
+            dishes.append(
+                {
+                    "id": f"{rest_id}-{day_name[:3].lower()}-{idx}",
+                    "title_en": title_en,
+                    "title_fi": dish_fi,
+                    "category": cat_en,
+                    "raw_category": cat_en,
+                    "is_main_course": is_main,
+                    "price": price_str,
+                    "diet_codes": diet_codes,
+                    "allergens_en": "",
+                    "ingredients_summary": "",
+                    "nutrients": "",
+                    **analysis,
+                }
+            )
+
+        days_map[day_name] = {
+            "date": day_name,
+            "theme": "",
+            "dishes": dishes,
+            "summary": _build_day_summary(dishes),
+        }
+
+    return {
+        "id": rest_id,
+        "name": name,
+        "url": public_url,
+        "address": address,
+        "hours": hours,
+        "price_tier": "over10",
+        "price_summary": "€13.00 buffet (€11.70 student -10%) / €11.50 veg / €11.00 soup",
+        "student_price": "€11.70",
+        "is_portion_limited": False,
+        "timeperiod": timeperiod,
+        "status": "ok",
+        "error": None,
+        "days": days_map,
+    }
+
+
+def _scrape_dylan_waves() -> dict[str, Any]:
+    api_url = "https://lounastaja.app/api/v1/widget/a6bfa075-53b5-4fab-96a2-3b77a3a5def3/qo3FERn0vCaGfS8AO4lu"
+    payload = _http_get_json(api_url)
+    week = (payload.get("data") or {}).get("week") or {}
+    timeperiod = ((week.get("weekDate") or {}).get("en") or week.get("dateRange") or "").strip()
+
+    days_map: dict[str, dict[str, Any]] = {
+        day: {"date": day, "theme": "", "dishes": [], "summary": _build_day_summary([])}
+        for day in WEEKDAYS
+    }
+
+    for day_obj in week.get("days") or []:
+        day_name = ((day_obj.get("dayName") or {}).get("en") or "").strip()
+        if day_name not in days_map:
+            continue
+
+        theme_parts: list[str] = []
+        dishes: list[dict[str, Any]] = []
+
+        for idx, item in enumerate(day_obj.get("lunches") or []):
+            title_obj = item.get("title") or {}
+            title_fi = (title_obj.get("fi") or "").strip()
+            title_en_raw = (title_obj.get("en") or "").strip()
+            lunch_type = (item.get("lunchType") or "").strip()
+
+            if not lunch_type:
+                if title_en_raw or title_fi:
+                    theme_parts.append(title_en_raw or translate_fi_to_en(title_fi))
+                continue
+
+            title_en = clean_english_typos(title_en_raw) if title_en_raw else clean_english_typos(translate_fi_to_en(title_fi))
+
+            if lunch_type == "Kotiruoka":
+                cat_en, is_main = "Main Course", True
+            elif lunch_type == "Kasvisruoka":
+                cat_en, is_main = "Veg Main", True
+            elif lunch_type == "Keitto":
+                cat_en, is_main = "Soup", False
+            elif lunch_type == "Lisuke":
+                cat_en, is_main = "Side Dish", False
+            elif lunch_type == "Jälkiruoka":
+                cat_en, is_main = "Dessert", False
+            else:
+                cat_en, is_main = lunch_type, False
+
+            diet_codes = [
+                (a.get("abbreviation") or {}).get("en") or (a.get("abbreviation") or {}).get("fi") or ""
+                for a in (item.get("allergens") or [])
+            ]
+            diet_codes = [d for d in diet_codes if d]
+
+            np = item.get("normalPrice") or {}
+            price_val = (np.get("price") or "").strip()
+            unit_val = ((np.get("unit") or {}).get("en") or "€").strip()
+            price_str = f"€{price_val}" if price_val else ("Included in buffet" if cat_en in ("Side Dish", "Dessert") else "")
+
+            # Strip trailing inline codes like "L G Nuts" from title_en for cleaner display
+            title_en_clean = re.sub(r"\s+(?:[LMGK]|Veg|Nuts|VL)(?:\s+[LMGK]|Veg|Nuts|VL)*$", "", title_en).strip()
+
+            analysis = analyze_dish(
+                title_en=title_en_clean,
+                title_fi=title_fi,
+                allergens="",
+                ingredients="",
+                diet_codes=diet_codes,
+                raw_category=lunch_type,
+                is_portion_limited=False,
+                is_main_course=is_main,
+            )
+
+            dishes.append(
+                {
+                    "id": f"dylan-{day_name[:3].lower()}-{idx}",
+                    "title_en": title_en_clean,
+                    "title_fi": title_fi,
+                    "category": cat_en,
+                    "raw_category": lunch_type,
+                    "is_main_course": is_main,
+                    "price": price_str,
+                    "diet_codes": diet_codes,
+                    "allergens_en": "",
+                    "ingredients_summary": "",
+                    "nutrients": "",
+                    **analysis,
+                }
+            )
+
+        days_map[day_name] = {
+            "date": day_name,
+            "theme": " • ".join(theme_parts),
+            "dishes": dishes,
+            "summary": _build_day_summary(dishes),
+        }
+
+    return {
+        "id": "dylan_waves",
+        "name": "Waves by Dylan",
+        "url": "https://www.dylan.fi/en/waves",
+        "address": "Tekniikantie 4 A, 02150 Espoo",
+        "hours": "Mon–Fri 10:30–14:00 (Late lunch 13:00–14:00)",
+        "price_tier": "over10",
+        "price_summary": "€14.90 buffet (€14.00 contract) / €13.60 salad+soup / €7.90 student late lunch (13–14)",
+        "student_price": "€14.90 (€7.90 late)",
+        "is_portion_limited": False,
+        "timeperiod": timeperiod,
+        "status": "ok",
+        "error": None,
+        "days": days_map,
+    }
+
+
+def _safe_fetch(fn, meta: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return fn()
+    except Exception as exc:
+        empty_days = {
+            d: {"date": d, "theme": "", "dishes": [], "summary": _build_day_summary([])}
+            for d in WEEKDAYS
+        }
+        return {
+            **meta,
+            "timeperiod": "",
+            "status": "error",
+            "error": str(exc),
+            "days": empty_days,
+        }
+
+
+def fetch_all_menus(force_refresh: bool = False) -> dict[str, Any]:
+    """Fetch all 5 restaurants concurrently, attach real food images, and cache on disk."""
+    with _CACHE_LOCK:
+        if not force_refresh and os.path.exists(MENUS_CACHE_PATH):
+            try:
+                with open(MENUS_CACHE_PATH, "r", encoding="utf-8") as f:
+                    cached = json.load(f)
+                if time.time() - cached.get("fetched_epoch", 0) < _CACHE_TTL_SECONDS:
+                    return cached
+            except Exception:
+                pass
+
+    jobs = [
+        (
+            lambda: _scrape_sodexo(
+                rest_id="tietotekniikantalo",
+                name="Sodexo Aalto Tietotekniikantalo",
+                node_id=6754,
+                url="https://www.sodexo.fi/en/restaurants/restaurant-aalto-tietotekniikantalo",
+                address="Konemiehentie 2, 02150 Espoo",
+                hours="Mon–Thu 09:00–18:00 (Fri until 18:00)",
+                price_tier="budget",
+                price_summary="€3.10 student / €7.35 staff / €9.90 guest (per course, piece limits on meats)",
+                student_price="€3.10 / course",
+                is_portion_limited=True,
+            ),
+            {
+                "id": "tietotekniikantalo",
+                "name": "Sodexo Aalto Tietotekniikantalo",
+                "url": "https://www.sodexo.fi/en/restaurants/restaurant-aalto-tietotekniikantalo",
+                "address": "Konemiehentie 2, 02150 Espoo",
+                "hours": "Mon–Fri 09:00–18:00",
+                "price_tier": "budget",
+                "price_summary": "€3.10 student / €7.35 staff / €9.90 guest (per course)",
+                "student_price": "€3.10 / course",
+                "is_portion_limited": True,
+            },
+        ),
+        (
+            lambda: _scrape_sodexo(
+                rest_id="arvo",
+                name="Sodexo Ravintola Arvo",
+                node_id=207,
+                url="https://www.sodexo.fi/en/restaurants/restaurant-arvo",
+                address="Ekonominaukio 1, 02150 Espoo",
+                hours="Mon–Fri 11:00–14:00",
+                price_tier="over10",
+                price_summary="€11.75–€12.85 buffet / €8.45–€10.30 soup / €10.80 salad",
+                student_price="€11.75–€12.85",
+                is_portion_limited=False,
+            ),
+            {
+                "id": "arvo",
+                "name": "Sodexo Ravintola Arvo",
+                "url": "https://www.sodexo.fi/en/restaurants/restaurant-arvo",
+                "address": "Ekonominaukio 1, 02150 Espoo",
+                "hours": "Mon–Fri 11:00–14:00",
+                "price_tier": "over10",
+                "price_summary": "€11.75–€12.85 buffet / €8.45–€10.30 soup / €10.80 salad",
+                "student_price": "€11.75–€12.85",
+                "is_portion_limited": False,
+            },
+        ),
+        (
+            lambda: _scrape_maukas(
+                rest_id="nova",
+                name="Ravintola Nova Maukas",
+                page_url="https://www.mau-kas.fi/nova",
+                public_url="https://www.mau-kas.fi/nova",
+                address="Tietotie 3, 02150 Espoo",
+                hours="Mon–Fri 10:30–14:00",
+            ),
+            {
+                "id": "nova",
+                "name": "Ravintola Nova Maukas",
+                "url": "https://www.mau-kas.fi/nova",
+                "address": "Tietotie 3, 02150 Espoo",
+                "hours": "Mon–Fri 10:30–14:00",
+                "price_tier": "over10",
+                "price_summary": "€13.00 buffet (€11.70 student -10%)",
+                "student_price": "€11.70",
+                "is_portion_limited": False,
+            },
+        ),
+        (
+            lambda: _scrape_maukas(
+                rest_id="maukas",
+                name="Ravintola Maukas",
+                page_url="https://www.mau-kas.fi/maukas",
+                public_url="https://www.mau-kas.fi/maukas#flowset4961",
+                address="Vuorimiehentie 5, 02150 Espoo",
+                hours="Mon–Fri 10:30–14:00",
+            ),
+            {
+                "id": "maukas",
+                "name": "Ravintola Maukas",
+                "url": "https://www.mau-kas.fi/maukas#flowset4961",
+                "address": "Vuorimiehentie 5, 02150 Espoo",
+                "hours": "Mon–Fri 10:30–14:00",
+                "price_tier": "over10",
+                "price_summary": "€13.00 buffet (€11.70 student -10%)",
+                "student_price": "€11.70",
+                "is_portion_limited": False,
+            },
+        ),
+        (
+            _scrape_dylan_waves,
+            {
+                "id": "dylan_waves",
+                "name": "Waves by Dylan",
+                "url": "https://www.dylan.fi/en/waves",
+                "address": "Tekniikantie 4 A, 02150 Espoo",
+                "hours": "Mon–Fri 10:30–14:00",
+                "price_tier": "over10",
+                "price_summary": "€14.90 buffet (€14.00 contract)",
+                "student_price": "€14.90",
+                "is_portion_limited": False,
+            },
+        ),
+    ]
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        restaurants = list(pool.map(lambda pair: _safe_fetch(pair[0], pair[1]), jobs))
+
+    # Flatten all dishes to fetch/enrich real food images concurrently
+    all_dishes: list[dict] = []
+    for r in restaurants:
+        for d in (r.get("days") or {}).values():
+            all_dishes.extend(d.get("dishes") or [])
+
+    enrich_dishes_with_images(all_dishes, max_workers=8)
+
+    # Pick representative week period label
+    periods = [r["timeperiod"] for r in restaurants if r.get("timeperiod")]
+    week_label = periods[0] if periods else "Current Week"
+
+    payload = {
+        "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "fetched_epoch": time.time(),
+        "week_label": week_label,
+        "weekdays": WEEKDAYS,
+        "restaurants": restaurants,
+    }
+
+    with _CACHE_LOCK:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        tmp = MENUS_CACHE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, MENUS_CACHE_PATH)
+
+    return payload
