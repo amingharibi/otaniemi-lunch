@@ -548,6 +548,183 @@ def _scrape_dylan_waves() -> dict[str, Any]:
     }
 
 
+_FACTORY_CODE_GROUP_RE = re.compile(
+    r"\(\s*((?:L|VL|G|VE|M|VS)(?:\s*\+\s*(?:L|VL|G|VE|M|VS))*)\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _extract_factory_day_blocks(page_html: str, day_names: list[str]) -> dict[str, tuple[str, list[str]]]:
+    """Extract {day_name: (date_str, [line1, line2, ...])} for English or Finnish Factory sections."""
+    day_pattern = "|".join(day_names)
+    heading_re = re.compile(
+        rf"<h3[^>]*>\s*({day_pattern})\s+(\d{{1,2}}\.\d{{1,2}}\.\d{{4}})\s*</h3>",
+        re.IGNORECASE,
+    )
+    matches = list(heading_re.finditer(page_html))
+    out: dict[str, tuple[str, list[str]]] = {}
+
+    for i, m in enumerate(matches):
+        day_raw = m.group(1)
+        date_str = m.group(2)
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else min(len(page_html), start + 3000)
+        chunk = page_html[start:end]
+
+        # Skip any optional <h3><img></h3> banner and grab the first <p>...</p> dish block
+        p_match = re.search(r"<p[^>]*>(.*?)</p>", chunk, re.DOTALL | re.IGNORECASE)
+        if not p_match:
+            continue
+        inner = p_match.group(1)
+        raw_lines = re.split(r"<br\s*/?>", inner, flags=re.IGNORECASE)
+        lines: list[str] = []
+        for rl in raw_lines:
+            txt = html.unescape(re.sub(r"<[^>]+>", " ", rl)).replace("\xa0", " ")
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if txt:
+                lines.append(txt)
+        out[day_raw] = (date_str, lines)
+
+    return out
+
+
+def _classify_factory_dish(title_en: str, primary_codes: list[str]) -> tuple[str, bool]:
+    low = title_en.lower()
+    if re.search(r"\bsoup\b|keitto", low):
+        return "Soup", False
+    if re.search(
+        r"\b(?:cake|ice\s+cream|quark|dessert|pancakes?|bun|pulla|pie|mousse|crumble|pudding|tart|brownie)\b",
+        low,
+    ):
+        return "Dessert", False
+    if "Veg" in primary_codes:
+        return "Veg / Vegan Main", True
+    return "Buffet Main", True
+
+
+def _scrape_factory_otaniemi() -> dict[str, Any]:
+    page_url = "https://ravintolafactory.com/lounasravintolat/ravintolat/espoo-otaniemi/"
+    req = urllib.request.Request(page_url, headers={"User-Agent": "Mozilla/5.0 (OtaniemiLunchBoard/1.0)"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        page_html = resp.read().decode("utf-8", "ignore")
+
+    en_blocks = _extract_factory_day_blocks(page_html, WEEKDAYS)
+    fi_blocks = _extract_factory_day_blocks(page_html, list(FI_TO_EN_DAYS.keys()))
+
+    # Build ordered map of Finnish day -> English day
+    fi_by_en: dict[str, tuple[str, list[str]]] = {}
+    for fi_day, en_day in FI_TO_EN_DAYS.items():
+        # Match case-insensitively
+        for k, v in fi_blocks.items():
+            if k.upper() == fi_day:
+                fi_by_en[en_day] = v
+                break
+
+    en_by_day: dict[str, tuple[str, list[str]]] = {}
+    for en_day in WEEKDAYS:
+        for k, v in en_blocks.items():
+            if k.lower() == en_day.lower():
+                en_by_day[en_day] = v
+                break
+
+    if not en_by_day and not fi_by_en:
+        raise RuntimeError(f"Could not find weekly menu headings on {page_url}")
+
+    dates: list[str] = []
+    for d in WEEKDAYS:
+        dt = (en_by_day.get(d) or fi_by_en.get(d) or ("", []))[0]
+        if dt:
+            dates.append(dt)
+    timeperiod = f"{dates[0]} – {dates[-1]}" if len(dates) >= 2 else (dates[0] if dates else "")
+
+    days_map: dict[str, dict[str, Any]] = {}
+    for day_name in WEEKDAYS:
+        en_lines = (en_by_day.get(day_name) or ("", []))[1]
+        fi_lines = (fi_by_en.get(day_name) or ("", []))[1]
+
+        use_lines = en_lines if en_lines else fi_lines
+        translated_from_fi = not bool(en_lines)
+
+        dishes: list[dict[str, Any]] = []
+        for idx, line in enumerate(use_lines):
+            # Extract diet codes from the primary (first) code group on the line
+            code_groups = _FACTORY_CODE_GROUP_RE.findall(line)
+            primary_codes: list[str] = []
+            if code_groups:
+                for token in re.split(r"\s*\+\s*", code_groups[0].upper()):
+                    norm = "Veg" if token == "VE" else token
+                    if norm and norm not in primary_codes:
+                        primary_codes.append(norm)
+
+            clean_line = _FACTORY_CODE_GROUP_RE.sub("", line)
+            clean_line = re.sub(r"\s+", " ", clean_line).strip(" ,;-")
+            if not clean_line:
+                continue
+
+            if translated_from_fi:
+                title_fi = clean_line
+                title_en = clean_english_typos(translate_fi_to_en(clean_line))
+            else:
+                title_en = clean_english_typos(clean_line)
+                if len(fi_lines) == len(en_lines):
+                    title_fi = _FACTORY_CODE_GROUP_RE.sub("", fi_lines[idx])
+                    title_fi = re.sub(r"\s+", " ", title_fi).strip(" ,;-")
+                else:
+                    title_fi = ""
+
+            cat_en, is_main = _classify_factory_dish(title_en, primary_codes)
+            analysis = analyze_dish(
+                title_en=title_en,
+                title_fi=title_fi,
+                allergens="",
+                ingredients="",
+                diet_codes=primary_codes,
+                raw_category=cat_en,
+                is_portion_limited=False,
+                is_main_course=is_main,
+            )
+
+            dishes.append(
+                {
+                    "id": f"factory-{day_name[:3].lower()}-{idx}",
+                    "title_en": title_en,
+                    "title_fi": title_fi,
+                    "category": cat_en,
+                    "raw_category": cat_en,
+                    "is_main_course": is_main,
+                    "price": "Included in buffet (€13.20+)",
+                    "diet_codes": primary_codes,
+                    "allergens_en": "",
+                    "ingredients_summary": "",
+                    "nutrients": "",
+                    **analysis,
+                }
+            )
+
+        days_map[day_name] = {
+            "date": day_name,
+            "theme": "",
+            "dishes": dishes,
+            "summary": _build_day_summary(dishes),
+        }
+
+    return {
+        "id": "factory_otaniemi",
+        "name": "Ravintola Factory Otaniemi",
+        "url": page_url,
+        "address": "Otakaari 5 (A Grid), 02150 Espoo",
+        "hours": "Mon–Fri 10:30–14:00",
+        "price_tier": "over10",
+        "price_summary": "Lunch buffet (€13.20 w/ 10-pack ticket, €12.40 senior 13–14; salad bar, soup, 3+ warm mains, dessert & coffee)",
+        "student_price": "€13.20+ buffet",
+        "is_portion_limited": False,
+        "timeperiod": timeperiod,
+        "status": "ok",
+        "error": None,
+        "days": days_map,
+    }
+
+
 def _safe_fetch(fn, meta: dict[str, Any]) -> dict[str, Any]:
     try:
         return fn()
@@ -684,9 +861,23 @@ def fetch_all_menus(force_refresh: bool = False) -> dict[str, Any]:
                 "is_portion_limited": False,
             },
         ),
+        (
+            _scrape_factory_otaniemi,
+            {
+                "id": "factory_otaniemi",
+                "name": "Ravintola Factory Otaniemi",
+                "url": "https://ravintolafactory.com/lounasravintolat/ravintolat/espoo-otaniemi/",
+                "address": "Otakaari 5 (A Grid), 02150 Espoo",
+                "hours": "Mon–Fri 10:30–14:00",
+                "price_tier": "over10",
+                "price_summary": "Lunch buffet (€13.20 w/ 10-pack ticket)",
+                "student_price": "€13.20+ buffet",
+                "is_portion_limited": False,
+            },
+        ),
     ]
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         restaurants = list(pool.map(lambda pair: _safe_fetch(pair[0], pair[1]), jobs))
 
     # Flatten all dishes to fetch/enrich real food images concurrently

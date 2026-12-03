@@ -21,7 +21,7 @@ _CONFIRMED_EN_RE = re.compile(
 _CONFIRMED_FI_RE = re.compile(
     r"\b(?:"
     r"possu\w*|porsaa\w*|porsas\w*|sianliha\w*|sika|sian|"
-    r"pekoni\w*|kinkku\w*|kassler\w*|nyhtöpossu\w*|"
+    r"pekoni\w*|kinkku\w*|kassler\w*|nyhtöpossu\w*|savupotk\w*|"
     r"metvurst\w*|meetvurst\w*|lenkkimakkara\w*|kyljys\w*|"
     r"ribsit|carbonara|chorizo\w*|salami\w*|pepperoni\w*"
     r")\b",

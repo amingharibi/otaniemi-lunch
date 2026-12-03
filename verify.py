@@ -10,7 +10,7 @@ def main() -> int:
     print("Fetching live menus + translating + fetching real dish photos...")
     data = fetch_all_menus(force_refresh=True)
     restaurants = data.get("restaurants") or []
-    assert len(restaurants) == 5, f"Expected 5 restaurants, got {len(restaurants)}"
+    assert len(restaurants) == 6, f"Expected 6 restaurants, got {len(restaurants)}"
 
     for r in restaurants:
         assert r["status"] == "ok", f"Restaurant {r['id']} failed: {r.get('error')}"
@@ -51,6 +51,16 @@ def main() -> int:
     # 5. Dylan Waves Monday (Carbonara) & Thursday (Pork cutlet)
     assert by_id["dylan_waves"]["days"]["Monday"]["summary"]["has_pork_in_mains"], "Expected pork on Dylan Mon (Carbonara)"
     assert by_id["dylan_waves"]["days"]["Thursday"]["summary"]["has_pork_in_mains"], "Expected pork on Dylan Thu"
+
+    # 6. Factory Otaniemi checks
+    assert by_id["factory_otaniemi"]["days"]["Monday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Mon (Pork stir-fry)"
+    assert by_id["factory_otaniemi"]["days"]["Tuesday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Tue (bacon)"
+    assert by_id["factory_otaniemi"]["days"]["Wednesday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Wed (Pork loin steaks)"
+    factory_tue_soup = [d for d in by_id["factory_otaniemi"]["days"]["Tuesday"]["dishes"] if "carrot" in d["title_en"].lower()]
+    assert factory_tue_soup and factory_tue_soup[0]["pork_status"] == "none", f"False pork on Factory carrot soup: {factory_tue_soup}"
+    factory_thu = by_id["factory_otaniemi"]["days"]["Thursday"]["summary"]
+    assert not factory_thu["has_pork_in_mains"], f"Expected pork-free mains on Factory Thu: {factory_thu}"
+    assert factory_thu["has_pork_anywhere"], "Expected pork in Factory Thu pea soup (smoked pork knuckle)"
 
     # Check Tietotekniikantalo piece counts
     tieto_all_dishes = [
