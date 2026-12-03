@@ -32,10 +32,20 @@ def build_dist(use_cache: bool = False, save_verified: bool = False) -> None:
         shutil.rmtree(DIST_DIR)
     os.makedirs(os.path.join(DIST_DIR, "data"), exist_ok=True)
 
+    import time as _time
+    ver = int(_time.time())
     for fname in ("index.html", "styles.css", "app.js"):
         src = os.path.join(STATIC_DIR, fname)
         dst = os.path.join(DIST_DIR, fname)
-        shutil.copy2(src, dst)
+        if fname == "index.html":
+            with open(src, "r", encoding="utf-8") as rf:
+                html_txt = rf.read()
+            html_txt = html_txt.replace("./styles.css?v=2", f"./styles.css?v={ver}")
+            html_txt = html_txt.replace("./app.js?v=2", f"./app.js?v={ver}")
+            with open(dst, "w", encoding="utf-8") as wf:
+                wf.write(html_txt)
+        else:
+            shutil.copy2(src, dst)
 
     with open(os.path.join(DIST_DIR, ".nojekyll"), "w", encoding="utf-8") as f:
         f.write("")
