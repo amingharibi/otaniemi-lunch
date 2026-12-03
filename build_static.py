@@ -40,6 +40,18 @@ def build_dist(use_cache: bool = False, save_verified: bool = False) -> None:
     with open(os.path.join(DIST_DIR, ".nojekyll"), "w", encoding="utf-8") as f:
         f.write("")
 
+    # Direct clean subpath (/week) redirecting to Full Week Overview (#week)
+    week_dir = os.path.join(DIST_DIR, "week")
+    os.makedirs(week_dir, exist_ok=True)
+    with open(os.path.join(week_dir, "index.html"), "w", encoding="utf-8") as f:
+        f.write(
+            '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />'
+            '<title>Otaniemi Lunch — Full Week Overview</title>'
+            '<meta http-equiv="refresh" content="0; url=../#week" />'
+            '<script>window.location.replace("../#week");</script>'
+            "</head><body><p>Redirecting to <a href=\"../#week\">Full Week Overview</a>...</p></body></html>\n"
+        )
+
     menus_path = os.path.join(DIST_DIR, "data", "menus.json")
     with open(menus_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)

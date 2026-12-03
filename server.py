@@ -67,6 +67,12 @@ class LunchBoardHandler(BaseHTTPRequestHandler):
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
 
+        if path in ("/week", "/week/"):
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/#week")
+            self.end_headers()
+            return
+
         if path == "/api/health":
             self._send_json({"ok": True, "service": "otaniemi-lunch-board"})
             return

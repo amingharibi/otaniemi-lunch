@@ -2,7 +2,7 @@
   const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
   const state = {
     data: null,
-    selectedView: getDefaultWeekday(),
+    selectedView: getViewFromUrl(),
     todayWeekday: getTodayWeekday(),
     priceFilter: "all",
     dietFilter: "all",
@@ -19,6 +19,33 @@
 
   function getDefaultWeekday() {
     return getTodayWeekday() || "Monday";
+  }
+
+  function parseViewToken(raw) {
+    const tok = String(raw || "").trim().toLowerCase();
+    if (!tok) return null;
+    if (tok === "week" || tok === "weekly" || tok === "overview") return "WEEKLY";
+    const dayMatch = WEEKDAYS.find((d) => d.toLowerCase() === tok);
+    return dayMatch || null;
+  }
+
+  function getViewFromUrl() {
+    const hashTok = window.location.hash.replace(/^#\/?/, "");
+    const fromHash = parseViewToken(hashTok);
+    if (fromHash) return fromHash;
+
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = parseViewToken(params.get("view") || params.get("day"));
+    if (fromQuery) return fromQuery;
+
+    return getDefaultWeekday();
+  }
+
+  function syncUrl(view) {
+    const targetHash = view === "WEEKLY" ? "#week" : `#${view.toLowerCase()}`;
+    if (window.location.hash !== targetHash && window.history?.replaceState) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${targetHash}`);
+    }
   }
 
   function esc(str) {
@@ -529,6 +556,12 @@
     const btn = e.target.closest(".day-tab");
     if (!btn) return;
     state.selectedView = btn.getAttribute("data-view");
+    syncUrl(state.selectedView);
+    render();
+  });
+
+  window.addEventListener("hashchange", () => {
+    state.selectedView = getViewFromUrl();
     render();
   });
 
@@ -565,6 +598,7 @@
     const jumpEl = e.target.closest("[data-jump-day]");
     if (jumpEl) {
       state.selectedView = jumpEl.getAttribute("data-jump-day");
+      syncUrl(state.selectedView);
       render();
     }
   });
