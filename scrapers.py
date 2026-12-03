@@ -742,8 +742,8 @@ def _safe_fetch(fn, meta: dict[str, Any]) -> dict[str, Any]:
         }
 
 
-def fetch_all_menus(force_refresh: bool = False) -> dict[str, Any]:
-    """Fetch all 5 restaurants concurrently, attach real food images, and cache on disk."""
+def fetch_all_menus(force_refresh: bool = False, save_verified: bool = False) -> dict[str, Any]:
+    """Fetch all 6 restaurants concurrently, attach strictly verified food images, and cache on disk."""
     with _CACHE_LOCK:
         if not force_refresh and os.path.exists(MENUS_CACHE_PATH):
             try:
@@ -886,7 +886,7 @@ def fetch_all_menus(force_refresh: bool = False) -> dict[str, Any]:
         for d in (r.get("days") or {}).values():
             all_dishes.extend(d.get("dishes") or [])
 
-    enrich_dishes_with_images(all_dishes, max_workers=8)
+    enrich_dishes_with_images(all_dishes, max_workers=6, save_verified=save_verified)
 
     # Pick representative week period label
     periods = [r["timeperiod"] for r in restaurants if r.get("timeperiod")]

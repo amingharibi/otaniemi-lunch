@@ -6,7 +6,9 @@ import argparse
 import json
 import os
 import shutil
+import sys
 
+from image_fetcher import audit_dishes_images
 from scrapers import fetch_all_menus
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -14,8 +16,17 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 DIST_DIR = os.path.join(BASE_DIR, "dist")
 
 
-def build_dist(use_cache: bool = False) -> None:
-    payload = fetch_all_menus(force_refresh=not use_cache)
+def build_dist(use_cache: bool = False, save_verified: bool = False) -> None:
+    payload = fetch_all_menus(force_refresh=not use_cache, save_verified=save_verified)
+    audit = audit_dishes_images(payload.get("restaurants") or [])
+    print(
+        f"Image Audit: {audit['with_images']}/{audit['total_dishes']} ({audit['coverage']:.1%}), "
+        f"sources={audit['source_counts']}"
+    )
+    if not audit["passed"]:
+        for iss in audit["issues"]:
+            print("AUDIT ERROR:", iss, file=sys.stderr)
+        raise SystemExit(1)
 
     if os.path.exists(DIST_DIR):
         shutil.rmtree(DIST_DIR)
@@ -26,7 +37,6 @@ def build_dist(use_cache: bool = False) -> None:
         dst = os.path.join(DIST_DIR, fname)
         shutil.copy2(src, dst)
 
-    # Disable Jekyll processing on GitHub Pages
     with open(os.path.join(DIST_DIR, ".nojekyll"), "w", encoding="utf-8") as f:
         f.write("")
 
@@ -35,17 +45,13 @@ def build_dist(use_cache: bool = False) -> None:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     ok_count = sum(1 for r in payload.get("restaurants", []) if r.get("status") == "ok")
-    total_dishes = sum(
-        len(d.get("dishes", []))
-        for r in payload.get("restaurants", [])
-        for d in (r.get("days") or {}).values()
-    )
     print(f"Built static site in: {DIST_DIR}")
-    print(f"Restaurants OK: {ok_count}/{len(payload.get('restaurants', []))}, Dishes: {total_dishes}")
+    print(f"Restaurants OK: {ok_count}/{len(payload.get('restaurants', []))}, Dishes: {audit['total_dishes']}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build static dist/ bundle for Otaniemi Lunch Board")
     parser.add_argument("--use-cache", action="store_true", help="Reuse cached menus if fresh")
+    parser.add_argument("--save-verified", action="store_true", help="Persist verified dish images to verified_images.json")
     args = parser.parse_args()
-    build_dist(use_cache=args.use_cache)
+    build_dist(use_cache=args.use_cache, save_verified=args.save_verified)
