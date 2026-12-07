@@ -44,7 +44,7 @@ _PLANT_ONLY_RE = re.compile(
 
 _NON_PORK_MEAT_RE = re.compile(
     r"\b(?:"
-    r"chicken|kana\w*|broiler\w*|turkey|kalkkuna\w*|"
+    r"chicken|kana(?!nmuna)\w*|broiler\w*|turkey|kalkkuna\w*|"
     r"beef|nauta|naudan\w*|lamb|karitsa\w*|lammas\w*|reindeer|poro\w*|liver|maksa\w*|"
     r"fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
     r"shrimp|katkarapu\w*|rapu|mussel|simpukka\w*|seafood"
@@ -69,8 +69,8 @@ _GENERIC_MEAT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Protein category patterns for display badges
-_CHICKEN_RE = re.compile(r"\b(?:chicken|kana\w*|broiler\w*|turkey|kalkkuna\w*)\b", re.IGNORECASE)
+# Protein category patterns for display badges (exclude Finnish kananmuna = egg!)
+_CHICKEN_RE = re.compile(r"\b(?:chicken|kana(?!nmuna)\w*|broiler\w*|turkey|kalkkuna\w*)\b", re.IGNORECASE)
 _BEEF_RE = re.compile(r"\b(?:beef|nauta|naudan\w*|liver|maksa\w*)\b", re.IGNORECASE)
 _FISH_RE = re.compile(
     r"\b(?:fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
@@ -158,6 +158,11 @@ def detect_protein_type(
     codes = {c.strip().lower() for c in (diet_codes or [])}
     text = f"{title_en} {title_fi} {ingredients}".strip()
     cat_low = (raw_category or "").lower()
+
+    if "vegaani" in cat_low or "vegan" in codes:
+        return "Vegan"
+    if "kasvis" in cat_low or "veg" in cat_low or "k" in codes:
+        return "Vegetarian"
 
     if _FISH_RE.search(text):
         return "Fish / Seafood"

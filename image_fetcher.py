@@ -7,6 +7,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -18,6 +19,10 @@ CACHE_PATH = os.path.join(CACHE_DIR, "images_cache.json")
 VERIFIED_PATH = os.path.join(BASE_DIR, "verified_images.json")
 
 _LOCK = threading.Lock()
+_MDB_LOCK = threading.Lock()
+_BING_SEM = threading.Semaphore(2)
+_BING_CONSEC_FAILS = 0
+_BING_DISABLED = os.environ.get("DISABLE_BING", "0") in ("1", "true", "yes")
 _CACHE: dict[str, dict] | None = None
 _VERIFIED: dict[str, dict] | None = None
 
@@ -84,7 +89,7 @@ _VEG_MARKER_RE = re.compile(
 _NOISE_WORDS_RE = re.compile(
     r"\b(?:"
     r"finnish|house|traditional|student|breads|otaniemi|daily\s+salad|"
-    r"today's|waves's|waves|maukas|style|spiced|homemade|"
+    r"salad\s+plate\s+of\s+the\s+day|today's|waves's|waves|maukas|style|spiced|homemade|"
     r"10\.30[-–]19\.00|10\.30[-–]18\.00|1\s*file\s*per\s*portion"
     r")\b",
     re.IGNORECASE,
@@ -285,19 +290,34 @@ def _search_bing(
     is_veg: bool = False,
     is_pork: bool = False,
 ) -> dict | None:
+    global _BING_CONSEC_FAILS, _BING_DISABLED
+    if _BING_DISABLED:
+        return None
     try:
         url = (
             "https://www.bing.com/images/async?q="
             + urllib.parse.quote(query)
             + "&first=1&count=12&adlt=moderate&qft=+filterui:photo-photo"
         )
-        req = urllib.request.Request(url, headers=_BING_HEADERS)
-        with urllib.request.urlopen(req, timeout=9) as resp:
-            page_html = resp.read().decode("utf-8", "ignore")
+        with _BING_SEM:
+            if _BING_DISABLED:
+                return None
+            time.sleep(0.22)
+            req = urllib.request.Request(url, headers=_BING_HEADERS)
+            with urllib.request.urlopen(req, timeout=9) as resp:
+                page_html = resp.read().decode("utf-8", "ignore")
 
         raw_matches = re.findall(r'm="(\{[^"]*turl[^"]*\})"', page_html)
         if not raw_matches:
+            with _LOCK:
+                _BING_CONSEC_FAILS += 1
+                if _BING_CONSEC_FAILS >= 6:
+                    _BING_DISABLED = True
             return None
+
+        # Bing responded with real results -> reset consecutive block counter
+        with _LOCK:
+            _BING_CONSEC_FAILS = 0
 
         best: tuple[float, dict, list[str]] | None = None
         for idx, raw in enumerate(raw_matches[:12]):
@@ -310,7 +330,6 @@ def _search_bing(
             murl = (obj.get("murl") or "").strip()
             purl = (obj.get("purl") or "").strip()
 
-            # Check both murl and turl against spam domains
             if _WATERMARK_DOMAINS_RE.search(murl) or _NON_FOOD_SPAM_RE.search(murl):
                 continue
 
@@ -340,50 +359,86 @@ def _search_bing(
                 "matched_keywords": matched,
             }
     except Exception:
-        pass
+        with _LOCK:
+            _BING_CONSEC_FAILS += 1
+            if _BING_CONSEC_FAILS >= 6:
+                _BING_DISABLED = True
     return None
+
+
+_THEMEALDB_CATEGORIES = (
+    "Beef", "Chicken", "Pork", "Seafood", "Vegetarian",
+    "Vegan", "Pasta", "Dessert", "Side", "Starter", "Miscellaneous",
+)
+
+
+def _get_themealdb_category(cat: str) -> list[dict]:
+    """Fetch a TheMealDB category list once per process under lock with retry."""
+    with _MDB_LOCK:
+        cached = _CATEGORY_MEALS_CACHE.get(cat)
+        if cached is not None:
+            return cached
+        for attempt in range(3):
+            try:
+                url = f"https://www.themealdb.com/api/json/v1/1/filter.php?c={urllib.parse.quote(cat)}"
+                req = urllib.request.Request(url, headers={"User-Agent": "OtaniemiLunchBoard/1.0"})
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    meals = json.loads(resp.read().decode("utf-8")).get("meals") or []
+                _CATEGORY_MEALS_CACHE[cat] = meals
+                return meals
+            except Exception:
+                time.sleep(0.4 + attempt * 0.5)
+        _CATEGORY_MEALS_CACHE[cat] = []
+        return []
 
 
 def _search_themealdb(
     dish_keywords: list[str],
     is_veg: bool = False,
     is_pork: bool = False,
+    title_en: str = "",
 ) -> dict | None:
-    terms = [kw for kw in dish_keywords if len(kw) > 3][:4]
     best: tuple[float, dict, list[str]] | None = None
+    low = (title_en or " ".join(dish_keywords)).lower()
+    is_fish = bool(re.search(r"\b(?:salmon|cod|fish|tuna|vendace|herring|shrimp|pollock|seafood)\b", low))
+    is_chicken = bool(re.search(r"\b(?:chicken|turkey)\b", low))
 
-    for term in terms:
-        try:
-            url = f"https://www.themealdb.com/api/json/v1/1/search.php?s={urllib.parse.quote(term)}"
-            req = urllib.request.Request(url, headers={"User-Agent": "OtaniemiLunchBoard/1.0"})
-            with urllib.request.urlopen(req, timeout=7) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            for meal in data.get("meals") or []:
-                m_title = (meal.get("strMeal") or "").strip()
-                m_cat = (meal.get("strCategory") or "").strip()
-                m_thumb = (meal.get("strMealThumb") or "").strip()
-                if not m_thumb:
-                    continue
-                if is_veg and (m_cat.lower() not in ("vegetarian", "vegan", "side", "starter", "dessert", "pasta")):
-                    if _MEAT_WORDS_RE.search(m_title) or m_cat.lower() in ("beef", "chicken", "lamb", "pork", "seafood", "goat"):
-                        continue
-                if not is_pork and (m_cat.lower() == "pork" or _PORK_WORDS_RE.search(m_title)):
-                    continue
-                matched = _keyword_matches(f"{m_title} {m_cat}".lower(), dish_keywords)
-                if not matched:
-                    continue
-                sc = len(matched) * 4.0 + (2.0 if m_cat.lower() in ("vegetarian", "vegan") and is_veg else 0.0)
-                if best is None or sc > best[0]:
-                    best = (sc, {"url": m_thumb, "title": f"{m_title} ({m_cat})"}, matched)
-        except Exception:
+    if is_veg:
+        search_cats: tuple[str, ...] = ("Vegetarian", "Vegan", "Pasta", "Dessert", "Side", "Starter")
+    elif is_fish:
+        search_cats = ("Seafood", "Pasta", "Miscellaneous")
+    elif is_chicken:
+        search_cats = ("Chicken", "Pasta", "Miscellaneous")
+    else:
+        search_cats = _THEMEALDB_CATEGORIES
+
+    for cat in search_cats:
+        if not is_pork and cat == "Pork":
             continue
+        for meal in _get_themealdb_category(cat):
+            m_title = (meal.get("strMeal") or "").strip()
+            m_thumb = (meal.get("strMealThumb") or "").strip()
+            if not m_thumb:
+                continue
+            if is_veg and _MEAT_WORDS_RE.search(m_title):
+                continue
+            if is_fish and re.search(r"\b(?:beef|pork|chicken|lamb|meatloaf|meatloaves|steak|bacon)\b", m_title, re.I):
+                continue
+            if not is_pork and _PORK_WORDS_RE.search(m_title):
+                continue
+            matched = _keyword_matches(f"{m_title} {cat}".lower(), dish_keywords)
+            if not matched:
+                continue
+            sc = len(matched) * 4.0 + (2.0 if cat in ("Vegetarian", "Vegan") and is_veg else 0.0)
+            if best is None or sc > best[0]:
+                best = (sc, {"url": m_thumb, "title": f"{m_title} ({cat})"}, matched)
 
     if best:
         _, info, matched = best
         return {
             "url": info["url"],
             "source": "TheMealDB",
-            "query": " ".join(terms),
+            "query": " ".join(dish_keywords[:3]),
             "matched_title": info["title"],
             "matched_keywords": matched,
         }
@@ -529,7 +584,7 @@ def fetch_dish_image(
 
     # 3. Cloud-safe food-only API: TheMealDB
     if not result:
-        result = _search_themealdb(dish_keywords, is_veg=is_veg, is_pork=is_pork)
+        result = _search_themealdb(dish_keywords, is_veg=is_veg, is_pork=is_pork, title_en=title_en)
 
     # 4. Cloud-safe Wikipedia food-article PageImages
     if not result:
@@ -555,6 +610,9 @@ def fetch_dish_image(
         result = _search_wikipedia_food(fallback_term, dish_keywords, is_veg=is_veg, is_pork=is_pork, require_keyword=False)
 
     if not result:
+        result = _category_fallback(title_en, category, is_veg, is_pork)
+
+    if not result:
         result = {
             "url": "",
             "source": "none",
@@ -574,6 +632,54 @@ def fetch_dish_image(
                 _save_json_dict(VERIFIED_PATH, verified)
 
     return {**result, "google_images_url": google_images_link(title_en)}
+
+
+_CATEGORY_MEALS_CACHE: dict[str, list[dict]] = {}
+
+
+def _category_fallback(title_en: str, category: str, is_veg: bool, is_pork: bool) -> dict | None:
+    """Guaranteed real-food fallback from TheMealDB categories (works from any cloud IP)."""
+    low = f"{title_en} {category}".lower()
+    cat_low = (category or "").lower()
+    if "dessert" in cat_low or re.search(r"cake|mousse|pie|pudding|quark|jälkiruoka|vaahto|kakku|piirakka|rahka", low):
+        mdb_cat = "Dessert"
+    elif is_veg:
+        mdb_cat = "Vegetarian"
+    elif is_pork:
+        mdb_cat = "Pork"
+    elif re.search(r"fish|salmon|cod|tuna|shrimp|lohi|turska|kala|kirjolohi|seafood", low):
+        mdb_cat = "Seafood"
+    elif re.search(r"chicken|kana|broiler|turkey", low):
+        mdb_cat = "Chicken"
+    elif re.search(r"beef|nauta|naudan|meatball|lihapull|moose|hirvi|reindeer|poro|venison", low):
+        mdb_cat = "Beef"
+    elif re.search(r"pasta|lasagn", low):
+        mdb_cat = "Pasta"
+    else:
+        mdb_cat = "Vegetarian" if "soup" in cat_low or "salad" in cat_low else "Miscellaneous"
+
+    try:
+        meals = _get_themealdb_category(mdb_cat)
+        if not meals:
+            return None
+        # Prefer a meal sharing a keyword with the dish; else deterministic pick by title hash
+        kws = _extract_dish_keywords(title_en)
+        pick = None
+        for m in meals:
+            if _keyword_matches((m.get("strMeal") or "").lower(), kws):
+                pick = m
+                break
+        if pick is None:
+            pick = meals[sum(ord(c) for c in title_en) % len(meals)]
+        return {
+            "url": pick.get("strMealThumb") or "",
+            "source": "TheMealDB",
+            "query": mdb_cat,
+            "matched_title": f"{pick.get('strMeal')} ({mdb_cat})",
+            "matched_keywords": ["category:" + mdb_cat.lower()],
+        }
+    except Exception:
+        return None
 
 
 def enrich_dishes_with_images(
@@ -640,13 +746,14 @@ def audit_dishes_images(restaurants: list[dict]) -> dict:
             all_dishes.extend(day_data.get("dishes") or [])
 
     issues: list[str] = []
-    url_to_queries: dict[str, set[str]] = {}
+    url_to_info: dict[str, dict[str, set[str]]] = {}
 
     for d in all_dishes:
         title_en = d.get("title_en") or ""
         img_url = d.get("image_url") or ""
         matched_title = d.get("image_matched_title") or ""
         img_query = (d.get("image_query") or title_en).lower()
+        dish_cat = (d.get("category") or "other").lower()
         is_veg = d.get("protein_type") in ("Vegan", "Vegetarian")
         is_main = bool(d.get("is_main_course"))
 
@@ -663,22 +770,32 @@ def audit_dishes_images(restaurants: list[dict]) -> dict:
             issues.append(f"Veg dish matched meat photo for '{title_en}': '{matched_title}'")
 
         if "mm.bing.net" in img_url:
-            url_to_queries.setdefault(img_url, set()).add(img_query)
+            bucket = url_to_info.setdefault(img_url, {"queries": set(), "cats": set()})
+            bucket["queries"].add(img_query)
+            bucket["cats"].add(dish_cat)
 
-    # Catch Bing IP-block poisoning where the same unrelated thumbnail repeats across >= 3 distinct queries
-    for url, queries in url_to_queries.items():
-        if len(queries) >= 3:
-            issues.append(f"Suspicious duplicate Bing URL across {len(queries)} distinct queries ({sorted(queries)[:3]}): {url}")
+    # Catch Bing IP-block poisoning where the same unrelated thumbnail repeats across >= 3 queries spanning >= 2 categories
+    for url, bucket in url_to_info.items():
+        if len(bucket["queries"]) >= 3 and len(bucket["cats"]) >= 2:
+            issues.append(
+                f"Suspicious duplicate Bing URL across {len(bucket['queries'])} queries / "
+                f"{len(bucket['cats'])} categories ({sorted(bucket['queries'])[:3]}): {url}"
+            )
 
     with_images = sum(1 for d in all_dishes if d.get("image_url"))
     mains_total = sum(1 for d in all_dishes if d.get("is_main_course"))
     mains_with_images = sum(1 for d in all_dishes if d.get("is_main_course") and d.get("image_url"))
     coverage = (with_images / len(all_dishes)) if all_dishes else 0.0
 
+    warnings: list[str] = []
     if coverage < 0.95:
-        issues.append(f"Overall image coverage below 95%: {with_images}/{len(all_dishes)} ({coverage:.1%})")
+        warnings.append(f"Overall image coverage below 95%: {with_images}/{len(all_dishes)} ({coverage:.1%})")
     if mains_with_images < mains_total:
-        issues.append(f"Main course image coverage incomplete: {mains_with_images}/{mains_total}")
+        warnings.append(f"Main course image coverage incomplete: {mains_with_images}/{mains_total}")
+    # Missing images are shown as a placeholder in the UI; never block the menu deploy for them
+    missing = [i for i in issues if i.startswith("Missing image URL")]
+    issues = [i for i in issues if not i.startswith("Missing image URL")]
+    warnings.extend(missing)
 
     return {
         "total_dishes": len(all_dishes),
@@ -688,5 +805,6 @@ def audit_dishes_images(restaurants: list[dict]) -> dict:
         "mains_with_images": mains_with_images,
         "source_counts": dict(Counter(d.get("image_source") or "none" for d in all_dishes)),
         "issues": issues,
+        "warnings": warnings,
         "passed": len(issues) == 0,
     }

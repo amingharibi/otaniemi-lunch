@@ -1,13 +1,53 @@
-"""End-to-end live verification and strict image audit for Otaniemi Lunch Buffet & Menu Board."""
+"""Week-agnostic live verification, pork unit tests, and image audit for Otaniemi Lunch Board."""
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import urllib.request
+from datetime import datetime
 
 from image_fetcher import audit_dishes_images
+from pork_detector import analyze_dish
 from scrapers import WEEKDAYS, fetch_all_menus
+
+
+def run_pork_detector_unit_tests() -> None:
+    """Verify pork detection, carrot safety, and Tietotekniikantalo piece-limit extraction."""
+    # Confirmed pork
+    for title_en, title_fi, ing, desc in [
+        ("Pork schnitzel", "Paneroitua porsaanleikettä", "", "EN pork title"),
+        ("Teriyaki Pork Wok", "Teriyaki-possuwokkia", "", "FI possu title"),
+        ("Pasta carbonara", "Pasta carbonara", "", "Carbonara dish"),
+        ("Traditional pea soup with smoked pork knuckle", "Perinteinen hernekeitto savupotkalla", "", "FI savupotka"),
+        ("Pea Soup & PanCake", "Hernekeitto", "suomalainen porsaanliha, sika palvikuutio", "Sodexo hidden pork ingredient"),
+    ]:
+        res = analyze_dish(title_en, title_fi, ingredients=ing, is_main_course=True)
+        assert res["pork_status"] == "confirmed", f"Expected confirmed pork for {desc}: {res}"
+
+    # Likely pork
+    res_saus = analyze_dish("Oven-baked sausage", "Uunimakkaraa", is_main_course=True)
+    assert res_saus["pork_status"] == "likely", f"Expected likely pork for sausage: {res_saus}"
+
+    # Carrot ("porkkana") false-positive safety
+    for title_en, title_fi, ing in [
+        ("Carrot and tarragon soup", "Rakuuna-porkkanakeitto", ""),
+        ("Ginger carrot puree soup", "Inkivääri-porkkanasosekeittoa", ""),
+        ("Bean Vegetable Lasagnette", "Lasagnettea pavuista", "porkkana suikale rpa kg"),
+    ]:
+        res_car = analyze_dish(title_en, title_fi, ingredients=ing, is_main_course=True)
+        assert res_car["pork_status"] == "none", f"False pork on carrot dish '{title_en}': {res_car}"
+
+    # Tietotekniikantalo portion limit extraction
+    p1 = analyze_dish("Gochujang Spiced Chicken Thigh (2pp.)", "Broilerin paistileikettä (2kpl)", ingredients="broiler paistileike 75g", is_portion_limited=True, is_main_course=True)
+    assert p1["portion_limit"] == "2 pcs / person (~75g each)", f"Unexpected portion: {p1}"
+    p2 = analyze_dish("Norwegian Salmon Balls (9pp.)", "Lohipyörykät (9kpl)", ingredients="", is_portion_limited=True, is_main_course=True)
+    assert p2["portion_limit"] == "9 pcs / person", f"Unexpected portion: {p2}"
+    p3 = analyze_dish("Fish & Chips (1 file per portion)", "Fish & Chips (1 filee/annos)", ingredients="", is_portion_limited=True, is_main_course=True)
+    assert p3["portion_limit"] == "1 fillet / portion", f"Unexpected portion: {p3}"
+    p4 = analyze_dish("Bean Vegetable Lasagnette", "Lasagnettea", ingredients="", is_portion_limited=True, is_main_course=True)
+    assert p4["portion_limit"] == "Self-serve (no piece cap)", f"Unexpected portion: {p4}"
 
 
 def main() -> int:
@@ -15,64 +55,57 @@ def main() -> int:
     parser.add_argument("--save-verified", action="store_true", help="Save verified images to verified_images.json")
     args = parser.parse_args()
 
+    run_pork_detector_unit_tests()
+    print("Pork detector & portion-limit unit tests: PASSED")
+
     print("Fetching live menus + translating + fetching strictly verified food photos...")
     data = fetch_all_menus(force_refresh=True, save_verified=args.save_verified)
     restaurants = data.get("restaurants") or []
     assert len(restaurants) == 6, f"Expected 6 restaurants, got {len(restaurants)}"
 
+    untranslated: list[str] = []
     for r in restaurants:
         assert r["status"] == "ok", f"Restaurant {r['id']} failed: {r.get('error')}"
         for day in WEEKDAYS:
             dishes = r["days"][day]["dishes"]
             assert len(dishes) > 0, f"{r['id']} has 0 dishes on {day}"
             for d in dishes:
-                assert d["title_en"].strip(), f"Empty title_en in {r['id']} {day}"
+                t = d["title_en"].strip()
+                assert t, f"Empty title_en in {r['id']} {day}"
+                # Detect accidental untranslated Finnish characters (excluding culinary loanwords like Glögi / Pyttipannu)
+                cleaned_loan = re.sub(r"\b(?:glögi|pyttipannu)\b", "", t, flags=re.IGNORECASE)
+                if re.search(r"[äöå]", cleaned_loan.lower()):
+                    untranslated.append(f"{r['id']} {day}: {t}")
 
+    assert not untranslated, f"Found untranslated Finnish titles: {untranslated}"
+
+    # Verify Tietotekniikantalo has portion_limit metadata populated on all mains
     by_id = {r["id"]: r for r in restaurants}
-
-    # Carrot ("porkkana") false-positive checks
-    tieto_mon = by_id["tietotekniikantalo"]["days"]["Monday"]
-    assert not tieto_mon["summary"]["has_pork_in_mains"], f"False pork on Tietotekniikantalo Mon: {tieto_mon['summary']}"
-    arvo_mon_soup = [d for d in by_id["arvo"]["days"]["Monday"]["dishes"] if "carrot" in d["title_en"].lower()]
-    assert arvo_mon_soup and arvo_mon_soup[0]["pork_status"] == "none", f"False pork on Arvo carrot soup: {arvo_mon_soup}"
-
-    # Known pork checks
-    assert by_id["tietotekniikantalo"]["days"]["Wednesday"]["summary"]["has_pork_in_mains"], "Expected pork on Tietotekniikantalo Wed"
-    assert by_id["tietotekniikantalo"]["days"]["Thursday"]["summary"]["has_pork_in_mains"], "Expected pork on Tietotekniikantalo Thu (Pea Soup)"
-    assert by_id["arvo"]["days"]["Monday"]["summary"]["has_pork_in_mains"], "Expected pork on Arvo Mon"
-    assert by_id["arvo"]["days"]["Thursday"]["summary"]["has_pork_in_mains"], "Expected pork on Arvo Thu"
-    assert by_id["nova"]["days"]["Tuesday"]["summary"]["has_pork_in_mains"], "Expected pork on Nova Tue"
-    assert by_id["maukas"]["days"]["Wednesday"]["summary"]["has_pork_in_mains"], "Expected pork on Maukas Wed"
-    assert by_id["dylan_waves"]["days"]["Monday"]["summary"]["has_pork_in_mains"], "Expected pork on Dylan Mon (Carbonara)"
-    assert by_id["dylan_waves"]["days"]["Thursday"]["summary"]["has_pork_in_mains"], "Expected pork on Dylan Thu"
-    assert by_id["factory_otaniemi"]["days"]["Monday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Mon"
-    assert by_id["factory_otaniemi"]["days"]["Tuesday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Tue"
-    assert by_id["factory_otaniemi"]["days"]["Wednesday"]["summary"]["has_pork_in_mains"], "Expected pork on Factory Wed"
-    factory_thu = by_id["factory_otaniemi"]["days"]["Thursday"]["summary"]
-    assert not factory_thu["has_pork_in_mains"] and factory_thu["has_pork_anywhere"], f"Factory Thu pork split mismatch: {factory_thu}"
-
-    # Portion count checks on Tietotekniikantalo
-    tieto_all = [d for day in WEEKDAYS for d in by_id["tietotekniikantalo"]["days"][day]["dishes"]]
-    limits = [d.get("portion_limit") for d in tieto_all if d.get("portion_limit")]
-    assert any("2 pcs" in x for x in limits), f"Missing 2 pcs limit: {limits}"
-    assert any("9 pcs" in x for x in limits), f"Missing 9 pcs limit: {limits}"
-    assert any("1 fillet" in x for x in limits), f"Missing 1 fillet limit: {limits}"
-    assert any("1 pc" in x for x in limits), f"Missing 1 pc limit: {limits}"
+    tieto_mains = [
+        d
+        for day in WEEKDAYS
+        for d in by_id["tietotekniikantalo"]["days"][day]["dishes"]
+        if d["is_main_course"]
+    ]
+    assert tieto_mains and all(d.get("portion_limit") for d in tieto_mains), "Missing portion_limit on Tietotekniikantalo main"
 
     # Hard-failing automated image quality audit
     audit = audit_dishes_images(restaurants)
     print(f"Image Audit: {audit['with_images']}/{audit['total_dishes']} ({audit['coverage']:.1%}) | Sources: {audit['source_counts']}")
     assert audit["passed"], f"Image audit failed:\n" + "\n".join(audit["issues"])
+    assert audit["coverage"] >= 0.98, f"Expected >= 98% image coverage, got {audit['coverage']:.1%}"
 
-    # Verify HTTP 200 image/* response on all Thursday main course images
-    thu_mains = [
+    # Verify HTTP 200 image/* response on today's (or Monday's) main course images
+    wd_idx = datetime.now().weekday()
+    check_day = WEEKDAYS[wd_idx] if wd_idx < 5 else "Monday"
+    day_mains = [
         d
         for r in restaurants
-        for d in r["days"]["Thursday"]["dishes"]
+        for d in r["days"][check_day]["dishes"]
         if d["is_main_course"]
     ]
-    print(f"\n=== THURSDAY MAINS IMAGE PROVENANCE ({len(thu_mains)} dishes) ===")
-    for d in thu_mains:
+    print(f"\n=== {check_day.upper()} MAINS IMAGE PROVENANCE ({len(day_mains)} dishes, Week: {data['week_label']}) ===")
+    for d in day_mains:
         req = urllib.request.Request(d["image_url"], headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             ctype = resp.headers.get("Content-Type", "")

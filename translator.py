@@ -6,12 +6,14 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 CACHE_PATH = os.path.join(CACHE_DIR, "translations_cache.json")
 _LOCK = threading.Lock()
+_NET_SEM = threading.Semaphore(2)
 _CACHE: dict[str, str] | None = None
 
 # Exact or high-value culinary phrase corrections after/before machine translation
@@ -109,14 +111,16 @@ def _save_cache() -> None:
 
 
 def clean_english_typos(text: str) -> str:
-    """Fix minor known Sodexo/Dylan English typos."""
-    t = re.sub(r"\s+", " ", (text or "")).strip()
+    """Fix minor known Sodexo/Dylan English typos and zero-width characters."""
+    t = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", text or "")
+    t = re.sub(r"\s+", " ", t).strip()
     if t in _CULINARY_OVERRIDES:
         return _CULINARY_OVERRIDES[t]
     t = re.sub(r"\bTco\b", "Taco", t)
     t = re.sub(r"\bslad\b", "salad", t, flags=re.IGNORECASE)
     t = re.sub(r"\bbeetrootcasserole\b", "beetroot casserole", t, flags=re.IGNORECASE)
     t = re.sub(r"\bpotatotes\b", "potatoes", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bHärkis\b", "Fava bean protein (Harkis)", t, flags=re.IGNORECASE)
     return t
 
 
@@ -134,32 +138,68 @@ def translate_fi_to_en(text_fi: str) -> str:
         if cleaned in cache:
             return cache[cleaned]
 
-    # Pre-replace tricky Finnish brand/food nouns so GTX outputs natural English
+    # Pre-replace tricky Finnish brand/food nouns so GTX/MyMemory output natural English
     prep = (
-        cleaned.replace("Härkis", "Fava bean protein")
+        cleaned.replace("Härkistä", "Fava bean protein")
+        .replace("Härkis", "Fava bean protein")
         .replace("härkis", "fava bean protein")
-        .replace("Koskenlaskija", "Koskenlaskija cheese")
+        .replace("Mifua", "Mifu milk protein")
+        .replace("Mifu", "Mifu milk protein")
+        .replace("mifua", "Mifu milk protein")
+        .replace("Quornia", "Quorn")
+        .replace("quornia", "Quorn")
         .replace("qourn", "Quorn")
+        .replace("Koskenlaskija", "Koskenlaskija cheese")
+        .replace("Tulista", "Spicy")
+        .replace("tulista", "spicy")
+        .replace("Saksanhirvikäristystä", "Sautéed venison")
+        .replace("Salmiakkivaahtoa", "Salty licorice mousse")
+        .replace("Päivän jälkiruoka", "Dessert of the day")
+        .replace("Päivän Salaattilautanen:", "Daily Salad:")
+        .replace("ranskankermaa", "crème fraîche")
+        .replace("ranskanperunoita", "French fries")
         .replace("luomu", "organic ")
         .replace("Luomu", "Organic ")
     )
 
     translated = ""
-    try:
-        url = (
-            "https://translate.googleapis.com/translate_a/single"
-            f"?client=gtx&sl=fi&tl=en&dt=t&q={urllib.parse.quote(prep)}"
-        )
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        if isinstance(payload, list) and payload and isinstance(payload[0], list):
-            translated = "".join(seg[0] for seg in payload[0] if seg and seg[0]).strip()
-    except Exception:
-        translated = ""
+    with _NET_SEM:
+        time.sleep(0.15)
+        for attempt in range(3):
+            try:
+                url = (
+                    "https://translate.googleapis.com/translate_a/single"
+                    f"?client=gtx&sl=fi&tl=en&dt=t&q={urllib.parse.quote(prep)}"
+                )
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                    translated = "".join(seg[0] for seg in payload[0] if seg and seg[0]).strip()
+                if translated:
+                    break
+            except Exception:
+                time.sleep(0.8 + attempt)
+
+        # Fallback translator (MyMemory) if Google is blocked/rate-limited (e.g. on GitHub Actions)
+        if not translated:
+            try:
+                url = (
+                    "https://api.mymemory.translated.net/get"
+                    f"?q={urllib.parse.quote(prep)}&langpair=fi|en"
+                )
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                cand = ((payload.get("responseData") or {}).get("translatedText") or "").strip()
+                if cand and "MYMEMORY WARNING" not in cand.upper() and cand.lower() != prep.lower():
+                    translated = cand
+            except Exception:
+                translated = ""
 
     if not translated:
-        translated = cleaned
+        # Do NOT cache failures, so the next run retries
+        return cleaned
 
     # Normalize capitalization cleanly
     translated = re.sub(r"\s+", " ", translated).strip()

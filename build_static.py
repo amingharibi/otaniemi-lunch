@@ -23,6 +23,8 @@ def build_dist(use_cache: bool = False, save_verified: bool = False) -> None:
         f"Image Audit: {audit['with_images']}/{audit['total_dishes']} ({audit['coverage']:.1%}), "
         f"sources={audit['source_counts']}"
     )
+    for w in audit.get("warnings", []):
+        print("AUDIT WARNING:", w)
     if not audit["passed"]:
         for iss in audit["issues"]:
             print("AUDIT ERROR:", iss, file=sys.stderr)

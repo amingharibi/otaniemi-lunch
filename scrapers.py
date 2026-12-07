@@ -33,12 +33,13 @@ FI_TO_EN_DAYS = {
     "PERJANTAI": "Friday",
 }
 
-# Trailing diet/allergen tokens on Mau-kas menu lines (e.g., "G, M, SO, VS, (KO)" or "L, KA*")
+# Trailing or inline diet/allergen tokens on Mau-kas menu lines (e.g., "G, M, SO, VS, (KO)" or "G, L/M")
+_MAUKAS_CODE_TOKEN = r"\(?(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)(?:/(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K))*\)?"
 _MAUKAS_TRAILING_CODES_RE = re.compile(
-    r"(?:\s+(?:\(?(?:G|M|L|VL|VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|K)\)?\*?,?)+)+(?:\s*\*+)?\s*$"
+    rf"(?:[\s,]+{_MAUKAS_CODE_TOKEN}\*?)+(?:\s*\*+)?\s*$"
 )
 _MAUKAS_INLINE_CODES_RE = re.compile(
-    r"\s+(?:\(?(?:G|M|L|VL|VEG|KA|KO|SO|VS|PA|PÄ|SE)\)?\*?,?\s*){2,}"
+    rf"\s+{_MAUKAS_CODE_TOKEN}\*?(?:[\s,]+\s*{_MAUKAS_CODE_TOKEN}\*?)+"
 )
 _PORTION_PARENS_RE = re.compile(
     r"\s*\(\s*\d+\s*(?:pp\.?|pcs?\.?|kpl|pieces?|filee?t?(?:\s*per\s*portion|/annos)?|fillets?(?:\s*per\s*portion)?)\s*\)",
@@ -296,6 +297,11 @@ def _classify_maukas_line(line_fi: str, main_idx_so_far: int) -> tuple[str, bool
             "jäätelö",
             "sorbet",
             "crumble",
+            "jälkiruoka",
+            "vaahto",
+            "pulla",
+            "muffin",
+            "smoothie",
         )
     ):
         return "Dessert", False
@@ -558,7 +564,7 @@ def _extract_factory_day_blocks(page_html: str, day_names: list[str]) -> dict[st
     """Extract {day_name: (date_str, [line1, line2, ...])} for English or Finnish Factory sections."""
     day_pattern = "|".join(day_names)
     heading_re = re.compile(
-        rf"<h3[^>]*>\s*({day_pattern})\s+(\d{{1,2}}\.\d{{1,2}}\.\d{{4}})\s*</h3>",
+        rf"<h3[^>]*>[^<]*?\b({day_pattern})\b[^<]*?(\d{{1,2}}\.\d{{1,2}}\.\d{{4}})[^<]*</h3>",
         re.IGNORECASE,
     )
     matches = list(heading_re.finditer(page_html))
