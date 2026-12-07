@@ -166,6 +166,7 @@ def _scrape_sodexo(
     price_summary: str,
     student_price: str,
     is_portion_limited: bool,
+    exclude_categories: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     api_url = f"https://www.sodexo.fi/en/ruokalistat/output/weekly_json/{node_id}"
     data = _http_get_json(api_url)
@@ -201,6 +202,8 @@ def _scrape_sodexo(
                 title_en = clean_english_typos(translate_fi_to_en(title_fi))
 
             raw_cat = (c.get("category") or "").strip()
+            if exclude_categories and any(ex in raw_cat.lower() for ex in exclude_categories):
+                continue
             category_en, is_main = _classify_sodexo_course(raw_cat, title_en, title_fi)
 
             # Diet codes
@@ -798,6 +801,7 @@ def fetch_all_menus(force_refresh: bool = False, save_verified: bool = False) ->
                 price_summary="€11.75–€12.85 buffet / €8.45–€10.30 soup / €10.80 salad",
                 student_price="€11.75–€12.85",
                 is_portion_limited=False,
+                exclude_categories=("grill",),
             ),
             {
                 "id": "arvo",

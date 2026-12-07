@@ -93,6 +93,15 @@ def main() -> int:
     ]
     assert tieto_mains and all(d.get("portion_limit") for d in tieto_mains), "Missing portion_limit on Tietotekniikantalo main"
 
+    # Verify Ravintola Arvo excludes €14.90 Grill menu items
+    arvo_grills = [
+        d
+        for day in WEEKDAYS
+        for d in by_id["arvo"]["days"][day]["dishes"]
+        if "grill" in (d.get("raw_category") or "").lower() or "grill" in (d.get("category") or "").lower()
+    ]
+    assert not arvo_grills, f"Unexpected Grill menu item(s) in Arvo: {arvo_grills}"
+
     # Hard-failing automated image quality audit
     audit = audit_dishes_images(restaurants)
     print(f"Image Audit: {audit['with_images']}/{audit['total_dishes']} ({audit['coverage']:.1%}) | Sources: {audit['source_counts']}")
