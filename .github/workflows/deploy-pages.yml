@@ -15,10 +15,11 @@ permissions:
 
 concurrency:
   group: "pages"
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-and-deploy:
+    timeout-minutes: 5
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -33,6 +34,8 @@ jobs:
           python-version: "3.12"
 
       - name: Scrape live menus & build static dist/
+        env:
+          DISABLE_BING: "1"
         run: python build_static.py
 
       - name: Setup GitHub Pages

@@ -304,7 +304,7 @@ def _search_bing(
                 return None
             time.sleep(0.22)
             req = urllib.request.Request(url, headers=_BING_HEADERS)
-            with urllib.request.urlopen(req, timeout=9) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 page_html = resp.read().decode("utf-8", "ignore")
 
         raw_matches = re.findall(r'm="(\{[^"]*turl[^"]*\})"', page_html)
@@ -382,7 +382,7 @@ def _get_themealdb_category(cat: str) -> list[dict]:
             try:
                 url = f"https://www.themealdb.com/api/json/v1/1/filter.php?c={urllib.parse.quote(cat)}"
                 req = urllib.request.Request(url, headers={"User-Agent": "OtaniemiLunchBoard/1.0"})
-                with urllib.request.urlopen(req, timeout=8) as resp:
+                with urllib.request.urlopen(req, timeout=5) as resp:
                     meals = json.loads(resp.read().decode("utf-8")).get("meals") or []
                 _CATEGORY_MEALS_CACHE[cat] = meals
                 return meals
@@ -460,7 +460,7 @@ def _search_wikipedia_food(
             "&exintro=1&exsentences=2&explaintext=1&format=json"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "OtaniemiLunchBoard/1.0"})
-        with urllib.request.urlopen(req, timeout=7) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         pages = (data.get("query") or {}).get("pages") or {}
         for page in sorted(pages.values(), key=lambda p: p.get("index", 999)):
@@ -504,7 +504,7 @@ def _search_wikimedia(
             "&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=480&format=json"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "OtaniemiLunchBoard/1.0"})
-        with urllib.request.urlopen(req, timeout=7) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         pages = (data.get("query") or {}).get("pages") or {}
         for page in sorted(pages.values(), key=lambda p: p.get("index", 999)):

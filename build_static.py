@@ -17,11 +17,13 @@ DIST_DIR = os.path.join(BASE_DIR, "dist")
 
 
 def build_dist(use_cache: bool = False, save_verified: bool = False) -> None:
+    print("Scraping live menus & enriching food photos...", flush=True)
     payload = fetch_all_menus(force_refresh=not use_cache, save_verified=save_verified)
     audit = audit_dishes_images(payload.get("restaurants") or [])
     print(
         f"Image Audit: {audit['with_images']}/{audit['total_dishes']} ({audit['coverage']:.1%}), "
-        f"sources={audit['source_counts']}"
+        f"sources={audit['source_counts']}",
+        flush=True,
     )
     for w in audit.get("warnings", []):
         print("AUDIT WARNING:", w)

@@ -11,6 +11,7 @@ from datetime import datetime
 from image_fetcher import audit_dishes_images
 from pork_detector import analyze_dish
 from scrapers import WEEKDAYS, fetch_all_menus
+from translator import export_verified_translations
 
 
 def run_pork_detector_unit_tests() -> None:
@@ -60,6 +61,9 @@ def main() -> int:
 
     print("Fetching live menus + translating + fetching strictly verified food photos...")
     data = fetch_all_menus(force_refresh=True, save_verified=args.save_verified)
+    if args.save_verified:
+        n_trans = export_verified_translations()
+        print(f"Saved {n_trans} verified translations to verified_translations.json")
     restaurants = data.get("restaurants") or []
     assert len(restaurants) == 6, f"Expected 6 restaurants, got {len(restaurants)}"
 

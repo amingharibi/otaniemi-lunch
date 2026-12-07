@@ -1,4 +1,4 @@
-"""Finnish-to-English culinary translator with persistent JSON disk cache."""
+"""Finnish-to-English culinary translator with circuit breakers and verified/disk caches."""
 
 from __future__ import annotations
 
@@ -10,11 +10,20 @@ import time
 import urllib.parse
 import urllib.request
 
-CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CACHE_DIR = os.path.join(BASE_DIR, "cache")
 CACHE_PATH = os.path.join(CACHE_DIR, "translations_cache.json")
+VERIFIED_PATH = os.path.join(BASE_DIR, "verified_translations.json")
+
 _LOCK = threading.Lock()
-_NET_SEM = threading.Semaphore(2)
+_NET_SEM = threading.Semaphore(4)
 _CACHE: dict[str, str] | None = None
+_VERIFIED: dict[str, str] | None = None
+
+_GTX_FAILS = 0
+_GTX_DISABLED = False
+_MYMEM_FAILS = 0
+_MYMEM_DISABLED = False
 
 # Exact or high-value culinary phrase corrections after/before machine translation
 _CULINARY_OVERRIDES: dict[str, str] = {
@@ -82,32 +91,88 @@ _CULINARY_OVERRIDES: dict[str, str] = {
     "Porkkanakakkurahkapiirakkaa": "Carrot Cake Quark Pie",
 }
 
+_GLOSSARY_SUBS: list[tuple[str, str]] = [
+    (r"\bporkkana\w*", "carrot"),
+    (r"\bhernekeitto\w*", "pea soup"),
+    (r"\bkeitto\w*", "soup"),
+    (r"\bsalaatti\w*", "salad"),
+    (r"\bporsaa\w*|\bpossu\w*", "pork"),
+    (r"\bnaudan\w*|\bnauta\b", "beef"),
+    (r"\bkanaa?\b|\bbroiler\w*", "chicken"),
+    (r"\blohi\w*|\blohta\b|\bkirjolohta\b", "salmon"),
+    (r"\bturska\w*", "cod"),
+    (r"\btonnikala\w*", "tuna"),
+    (r"\blihapull\w*", "meatballs"),
+    (r"\bjauheliha\w*", "minced meat"),
+    (r"\bmaksa\w*", "liver"),
+    (r"\bkasvis\w*", "vegetable"),
+    (r"\bperuna\w*|\bmuusi\w*", "potatoes"),
+    (r"\briisi\w*", "rice"),
+    (r"\bpasta\w*", "pasta"),
+    (r"\blasagne\w*", "lasagna"),
+    (r"\bpannukak\w*", "pancake"),
+    (r"\bpiirakka\w*", "pie"),
+    (r"\bkakku\w*", "cake"),
+    (r"\brahka\w*", "quark"),
+    (r"\bvaahto\w*|\bmousse\w*", "mousse"),
+    (r"\bjälkiruoka\w*", "dessert"),
+    (r"\blinssi\w*|\blinssejä\b", "lentils"),
+    (r"\bpapu\w*|\bpapuja\b", "beans"),
+    (r"\btofu\w*", "tofu"),
+    (r"\bsieni\w*", "mushroom"),
+    (r"\bkastike\w*|\bkastikkeessa\b", "sauce"),
+    (r"\bpaistettua\b|\buppopaistettua\b", "fried"),
+    (r"\blehtipihv\w*", "minute steaks"),
+    (r"\branskalaise?t|\branskalaisia\b", "french fries"),
+    (r"\bja\b", "and"),
+]
+
+
+def _load_json_map(path: str) -> dict[str, str]:
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return {}
+
 
 def _load_cache() -> dict[str, str]:
     global _CACHE
-    if _CACHE is not None:
-        return _CACHE
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    if os.path.exists(CACHE_PATH):
-        try:
-            with open(CACHE_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    _CACHE = data
-                    return _CACHE
-        except Exception:
-            pass
-    _CACHE = {}
+    if _CACHE is None:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        _CACHE = _load_json_map(CACHE_PATH)
     return _CACHE
 
 
-def _save_cache() -> None:
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    cache = _load_cache()
-    tmp = CACHE_PATH + ".tmp"
+def _load_verified() -> dict[str, str]:
+    global _VERIFIED
+    if _VERIFIED is None:
+        _VERIFIED = _load_json_map(VERIFIED_PATH)
+    return _VERIFIED
+
+
+def _save_json_map(path: str, data: dict[str, str]) -> None:
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CACHE_PATH)
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def export_verified_translations() -> int:
+    """Merge current session cache into committed verified_translations.json."""
+    with _LOCK:
+        cache = _load_cache()
+        verified = _load_verified()
+        verified.update(cache)
+        _save_json_map(VERIFIED_PATH, verified)
+        return len(verified)
 
 
 def clean_english_typos(text: str) -> str:
@@ -124,9 +189,20 @@ def clean_english_typos(text: str) -> str:
     return t
 
 
+def _glossary_fallback(text: str) -> str:
+    out = text
+    for pat, repl in _GLOSSARY_SUBS:
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
+
+
 def translate_fi_to_en(text_fi: str) -> str:
-    """Translate Finnish dish name into natural English using overrides + Google Translate GTX."""
-    cleaned = re.sub(r"\s+", " ", (text_fi or "")).strip()
+    """Translate Finnish dish name into English with circuit breakers and verified cache."""
+    global _GTX_FAILS, _GTX_DISABLED, _MYMEM_FAILS, _MYMEM_DISABLED
+
+    cleaned = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", text_fi or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
         return ""
 
@@ -134,11 +210,13 @@ def translate_fi_to_en(text_fi: str) -> str:
         return _CULINARY_OVERRIDES[cleaned]
 
     with _LOCK:
+        verified = _load_verified()
+        if cleaned in verified:
+            return verified[cleaned]
         cache = _load_cache()
         if cleaned in cache:
             return cache[cleaned]
 
-    # Pre-replace tricky Finnish brand/food nouns so GTX/MyMemory output natural English
     prep = (
         cleaned.replace("Härkistä", "Fava bean protein")
         .replace("Härkis", "Fava bean protein")
@@ -164,44 +242,58 @@ def translate_fi_to_en(text_fi: str) -> str:
 
     translated = ""
     with _NET_SEM:
-        time.sleep(0.15)
-        for attempt in range(3):
+        time.sleep(0.05)
+
+        # 1. Google Translate GTX (single fast attempt, circuit-breaker after 3 consecutive failures)
+        if not _GTX_DISABLED:
             try:
                 url = (
                     "https://translate.googleapis.com/translate_a/single"
                     f"?client=gtx&sl=fi&tl=en&dt=t&q={urllib.parse.quote(prep)}"
                 )
                 req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=8) as resp:
+                with urllib.request.urlopen(req, timeout=4) as resp:
                     payload = json.loads(resp.read().decode("utf-8"))
                 if isinstance(payload, list) and payload and isinstance(payload[0], list):
                     translated = "".join(seg[0] for seg in payload[0] if seg and seg[0]).strip()
                 if translated:
-                    break
+                    with _LOCK:
+                        _GTX_FAILS = 0
             except Exception:
-                time.sleep(0.8 + attempt)
+                with _LOCK:
+                    _GTX_FAILS += 1
+                    if _GTX_FAILS >= 3:
+                        _GTX_DISABLED = True
 
-        # Fallback translator (MyMemory) if Google is blocked/rate-limited (e.g. on GitHub Actions)
-        if not translated:
+        # 2. MyMemory fallback (single fast attempt, circuit-breaker after 3 consecutive failures)
+        if not translated and not _MYMEM_DISABLED:
             try:
                 url = (
                     "https://api.mymemory.translated.net/get"
                     f"?q={urllib.parse.quote(prep)}&langpair=fi|en"
                 )
                 req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with urllib.request.urlopen(req, timeout=5) as resp:
                     payload = json.loads(resp.read().decode("utf-8"))
                 cand = ((payload.get("responseData") or {}).get("translatedText") or "").strip()
                 if cand and "MYMEMORY WARNING" not in cand.upper() and cand.lower() != prep.lower():
                     translated = cand
+                    with _LOCK:
+                        _MYMEM_FAILS = 0
             except Exception:
-                translated = ""
+                with _LOCK:
+                    _MYMEM_FAILS += 1
+                    if _MYMEM_FAILS >= 3:
+                        _MYMEM_DISABLED = True
 
     if not translated:
-        # Do NOT cache failures, so the next run retries
-        return cleaned
+        # Local glossary fallback (never hangs; not cached so next run can retry live translation)
+        fb = _glossary_fallback(prep)
+        if fb and fb[0].islower():
+            fb = fb[0].upper() + fb[1:]
+        return fb
 
-    # Normalize capitalization cleanly
+    translated = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", translated)
     translated = re.sub(r"\s+", " ", translated).strip()
     if translated and translated[0].islower():
         translated = translated[0].upper() + translated[1:]
@@ -209,6 +301,6 @@ def translate_fi_to_en(text_fi: str) -> str:
     with _LOCK:
         cache = _load_cache()
         cache[cleaned] = translated
-        _save_cache()
+        _save_json_map(CACHE_PATH, cache)
 
     return translated
