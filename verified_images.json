@@ -2951,5 +2951,14 @@
     "matched_keywords": [
       "rice"
     ]
+  },
+  "v2:pork:pyttipannu hash fried egg": {
+    "url": "https://www.themealdb.com/images/media/meals/wuyd2h1765655837.jpg",
+    "source": "TheMealDB",
+    "query": "pyttipannu fried eggs",
+    "matched_title": "Chicken Fried Rice (Chicken)",
+    "matched_keywords": [
+      "fried"
+    ]
   }
 }

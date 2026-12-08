@@ -44,7 +44,7 @@ _PLANT_ONLY_RE = re.compile(
 
 _NON_PORK_MEAT_RE = re.compile(
     r"\b(?:"
-    r"chicken|kana(?!nmuna)\w*|broiler\w*|turkey|kalkkuna\w*|"
+    r"chicken|kana(?!nmun)\w*|broiler\w*|turkey|kalkkuna\w*|"
     r"beef|nauta|naudan\w*|lamb|karitsa\w*|lammas\w*|reindeer|poro\w*|liver|maksa\w*|"
     r"fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
     r"shrimp|katkarapu\w*|rapu|mussel|simpukka\w*|seafood"
@@ -63,14 +63,24 @@ _PEA_SOUP_RE = re.compile(
     re.IGNORECASE,
 )
 
+_TRADITIONAL_PORK_RE = re.compile(
+    r"\b(?:pyttipannu\w*|traditional\s+christmas\s+lunch|perinteinen\s+joululounas|joululounas)\b",
+    re.IGNORECASE,
+)
+
+_PORK_ICON_RE = re.compile(
+    r"(?:possu\.svg|sika\.svg|\bpork\b|\bpig\b|\bpossu\b|\bsika\b)",
+    re.IGNORECASE,
+)
+
 # Generic minced meat / meatballs without named animal
 _GENERIC_MEAT_RE = re.compile(
     r"\b(?:meatballs?|lihapull\w*|minced\s+meat|jauheliha\w*)\b",
     re.IGNORECASE,
 )
 
-# Protein category patterns for display badges (exclude Finnish kananmuna = egg!)
-_CHICKEN_RE = re.compile(r"\b(?:chicken|kana(?!nmuna)\w*|broiler\w*|turkey|kalkkuna\w*)\b", re.IGNORECASE)
+# Protein category patterns for display badges (exclude Finnish kananmuna/kananmunia = egg!)
+_CHICKEN_RE = re.compile(r"\b(?:chicken|kana(?!nmun)\w*|broiler\w*|turkey|kalkkuna\w*)\b", re.IGNORECASE)
 _BEEF_RE = re.compile(r"\b(?:beef|nauta|naudan\w*|liver|maksa\w*)\b", re.IGNORECASE)
 _FISH_RE = re.compile(
     r"\b(?:fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
@@ -159,9 +169,9 @@ def detect_protein_type(
     text = f"{title_en} {title_fi} {ingredients}".strip()
     cat_low = (raw_category or "").lower()
 
-    if "vegaani" in cat_low or "vegan" in codes:
+    if "vegaani" in cat_low:
         return "Vegan"
-    if "kasvis" in cat_low or "veg" in cat_low or "k" in codes:
+    if "kasvis" in cat_low:
         return "Vegetarian"
 
     if _FISH_RE.search(text):
@@ -191,6 +201,7 @@ def analyze_dish(
     raw_category: str = "",
     is_portion_limited: bool = False,
     is_main_course: bool = False,
+    diet_icons: list[str] | None = None,
 ) -> dict[str, Any]:
     """Analyze a dish for pork presence, protein category, and portion limits."""
     clean_en = _strip_carrots(title_en)
@@ -206,6 +217,16 @@ def analyze_dish(
 
     pork_status = "none"
     pork_reasons: list[str] = []
+
+    # 0. Check explicit pork icons / tags from the restaurant feed (e.g., Sodexo possu.svg)
+    for icon in diet_icons or []:
+        if _PORK_ICON_RE.search(icon or ""):
+            pork_status = "confirmed"
+            if "possu.svg" in (icon or "").lower():
+                pork_reasons.append("Pork icon (possu.svg) on restaurant menu")
+            else:
+                pork_reasons.append("Pork icon/tag on restaurant menu")
+            break
 
     # 1. Check confirmed pork across title, allergens, and ingredients
     for src_name, src_text in sources:
@@ -228,7 +249,7 @@ def analyze_dish(
             else:
                 pork_reasons.append(f"'{kw}' in recipe ingredients")
 
-    # 2. Check likely pork (sausage / traditional pea soup) if not already confirmed
+    # 2. Check likely pork (sausage / traditional pea soup / pyttipannu / Christmas lunch) if not confirmed
     title_combined = f"{clean_en} {clean_fi}"
     codes = {c.strip().lower() for c in (diet_codes or [])}
     is_plant_labeled = bool(
@@ -243,13 +264,15 @@ def analyze_dish(
     if pork_status == "none" and not is_plant_labeled and not has_other_meat_label:
         m_saus = _SAUSAGE_RE.search(title_combined)
         m_pea = _PEA_SOUP_RE.search(title_combined)
+        m_trad = _TRADITIONAL_PORK_RE.search(title_combined)
         if m_saus:
             pork_status = "likely"
             pork_reasons.append(f"'{m_saus.group(0)}' (Finnish sausages typically contain pork)")
+        elif m_trad:
+            pork_status = "likely"
+            pork_reasons.append(f"'{m_trad.group(0)}' (traditional Finnish pork-containing dish)")
         elif m_pea:
-            # If ingredients exist and explicitly have NO pork, keep safe; otherwise traditional Finnish pea soup uses pork
             if clean_ing.strip():
-                # Ingredients were checked above and had no pork match
                 pass
             else:
                 pork_status = "likely"

@@ -214,6 +214,7 @@ def _scrape_sodexo(
             add_info = c.get("additionalDietInfo") or {}
             allergens_en = (add_info.get("allergens_en") or add_info.get("allergens") or "").strip()
             allergens_fi = (add_info.get("allergens_fi") or "").strip()
+            diet_icons = [str(u).strip() for u in (add_info.get("dietcodeImages") or []) if u]
 
             recipes = c.get("recipes") or {}
             ing_parts: list[str] = []
@@ -239,6 +240,7 @@ def _scrape_sodexo(
                 raw_category=raw_cat,
                 is_portion_limited=is_portion_limited,
                 is_main_course=is_main,
+                diet_icons=diet_icons,
             )
 
             # Clean parenthetical piece markers from display title when extracted into badge
@@ -505,6 +507,12 @@ def _scrape_dylan_waves() -> dict[str, Any]:
             # Strip trailing inline codes like "L G Nuts" from title_en for cleaner display
             title_en_clean = re.sub(r"\s+(?:[LMGK]|Veg|Nuts|VL)(?:\s+[LMGK]|Veg|Nuts|VL)*$", "", title_en).strip()
 
+            dylan_tags: list[str] = []
+            for tg in item.get("tags") or []:
+                dylan_tags.append(str(tg.get("id") or ""))
+                dylan_tags.append(str((tg.get("description") or {}).get("en") or ""))
+                dylan_tags.append(str((tg.get("description") or {}).get("fi") or ""))
+
             analysis = analyze_dish(
                 title_en=title_en_clean,
                 title_fi=title_fi,
@@ -514,6 +522,7 @@ def _scrape_dylan_waves() -> dict[str, Any]:
                 raw_category=lunch_type,
                 is_portion_limited=False,
                 is_main_course=is_main,
+                diet_icons=dylan_tags,
             )
 
             dishes.append(
@@ -558,7 +567,7 @@ def _scrape_dylan_waves() -> dict[str, Any]:
 
 
 _FACTORY_CODE_GROUP_RE = re.compile(
-    r"\(\s*((?:L|VL|G|VE|M|VS)(?:\s*\+\s*(?:L|VL|G|VE|M|VS))*)\s*\)",
+    r"\(\s*((?:L|VL|G|VE|M|VS|SIS\.?\s*PÄHKINÄÄ|CONT\.?\s*NUTS)(?:\s*\+\s*(?:L|VL|G|VE|M|VS|SIS\.?\s*PÄHKINÄÄ|CONT\.?\s*NUTS))*)\s*\)",
     re.IGNORECASE,
 )
 

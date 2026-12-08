@@ -27,9 +27,25 @@ def run_pork_detector_unit_tests() -> None:
         res = analyze_dish(title_en, title_fi, ingredients=ing, is_main_course=True)
         assert res["pork_status"] == "confirmed", f"Expected confirmed pork for {desc}: {res}"
 
-    # Likely pork
-    res_saus = analyze_dish("Oven-baked sausage", "Uunimakkaraa", is_main_course=True)
-    assert res_saus["pork_status"] == "likely", f"Expected likely pork for sausage: {res_saus}"
+    # Likely pork (sausage, Pyttipannu, Traditional Christmas lunch)
+    for t_en, t_fi in [
+        ("Oven-baked sausage", "Uunimakkaraa"),
+        ("Pyttipannu and fried eggs", "Pyttipannua ja paistettuja kananmunia"),
+        ("Traditional Christmas lunch", "Perinteinen joululounas"),
+    ]:
+        res_lik = analyze_dish(t_en, t_fi, is_main_course=True)
+        assert res_lik["pork_status"] == "likely", f"Expected likely pork for {t_en}: {res_lik}"
+
+    # Sodexo pig icon (possu.svg) detection even when recipe ingredients say chicken/beef
+    res_icon = analyze_dish(
+        "Granny's MeatBalls (10pp.)",
+        "Mummon Lihapyörykät (10kpl)",
+        ingredients="broilerinliha, naudanliha",
+        is_main_course=True,
+        diet_icons=["https://www.sodexo.fi/sites/default/themes/sodexo/images/possu.svg"],
+    )
+    assert res_icon["pork_status"] == "confirmed", f"Expected confirmed pork via possu.svg icon: {res_icon}"
+    assert any("possu.svg" in r for r in res_icon["pork_reasons"]), f"Missing icon reason: {res_icon}"
 
     # Carrot ("porkkana") false-positive safety
     for title_en, title_fi, ing in [
