@@ -138,6 +138,10 @@
     return dish.protein_type === "Chicken" || dish.protein_type === "Chicken & Beef";
   }
 
+  function isVegOrVegan(dish) {
+    return dish.protein_type === "Vegan" || dish.protein_type === "Vegetarian";
+  }
+
   function mainPriorityRank(dish) {
     if (dish.protein_type === "Chicken & Beef") return 0;
     if (dish.protein_type === "Beef") return 1;
@@ -263,6 +267,8 @@
   function renderSideCard(dish, rest) {
     state.dishIndex.set(dish.id, { dish, rest });
     const porkClass = isPorkTrigger(dish) ? "is-pork" : "";
+    const isVegMain = Boolean(dish.is_main_course) && isVegOrVegan(dish);
+    const vegSideClass = isVegMain ? "is-veg-side" : "";
     const thumbHtml = dish.image_url
       ? `<img class="side-thumb" src="${esc(dish.image_url)}" alt="${esc(dish.title_en)}" loading="lazy" referrerpolicy="no-referrer"
            onerror="this.style.display='none'" />`
@@ -272,15 +278,20 @@
       ? `<span class="pill pill-portion">${esc(dish.portion_limit)}</span>`
       : "";
 
+    const vegPillHtml = isVegMain
+      ? `<span class="side-veg-pill">🌿 ${esc(dish.protein_type)}</span>`
+      : "";
+
     const dietTags = (dish.diet_codes || []).slice(0, 3).join(", ");
 
     return `
-      <div class="side-card ${porkClass}" data-dish-id="${esc(dish.id)}">
+      <div class="side-card ${porkClass} ${vegSideClass}" data-dish-id="${esc(dish.id)}">
         ${thumbHtml}
         <div class="side-info">
           <div class="side-cat">${esc(dish.category)}</div>
           <div class="side-title">${esc(dish.title_en)}</div>
           <div class="side-meta">
+            ${vegPillHtml}
             ${buildPorkBadge(dish)}
             ${portionHtml}
             ${dietTags ? `<span>[${esc(dietTags)}]</span>` : ""}
@@ -296,10 +307,17 @@
   function renderRestaurantRow(rest, dayData, isPorkTable) {
     const allDishes = dayData?.dishes || [];
     const mains = allDishes
-      .filter((d) => d.is_main_course)
+      .filter((d) => d.is_main_course && !isVegOrVegan(d))
       .slice()
       .sort((a, b) => mainPriorityRank(a) - mainPriorityRank(b));
-    const sides = allDishes.filter((d) => !d.is_main_course);
+    const sides = allDishes
+      .filter((d) => !d.is_main_course || isVegOrVegan(d))
+      .slice()
+      .sort((a, b) => {
+        const aVeg = a.is_main_course && isVegOrVegan(a) ? 0 : 1;
+        const bVeg = b.is_main_course && isVegOrVegan(b) ? 0 : 1;
+        return aVeg - bVeg;
+      });
     const summary = dayData?.summary || {};
 
     const beefCount = mains.filter(isBeefDish).length;
@@ -334,18 +352,18 @@
     }
 
     const portionNoteHtml = rest.is_portion_limited
-      ? `<div class="meat-count-box">🎓 <strong>€3.10 per course</strong><br>${esc(meatSummary)} — see piece/fillet limits on each card</div>`
+      ? `<div class="meat-count-box">🎓 <strong>€3.10 per course</strong><br>${esc(meatSummary)} (veg moved right) — see piece/fillet limits on each card</div>`
       : `<div class="meat-count-box">🍽️ ${esc(meatSummary)}</div>`;
 
     const themeHtml = dayData?.theme ? `<div class="theme-pill">${esc(dayData.theme)}</div>` : "";
 
     const mainsHtml = mains.length
       ? `<div class="dish-grid">${mains.map((d) => renderDishCard(d, rest)).join("")}</div>`
-      : `<div class="empty-row-cell">No main courses match current filters.</div>`;
+      : `<div class="empty-row-cell">Vegetarian-only mains today (listed on the right →).</div>`;
 
     const sidesHtml = sides.length
       ? `<div class="sides-list">${sides.map((d) => renderSideCard(d, rest)).join("")}</div>`
-      : `<div class="empty-row-cell">No soups/sides match current filters.</div>`;
+      : `<div class="empty-row-cell">No veg options, soups, or desserts listed.</div>`;
 
     const priceLabel = rest.price_tier === "budget"
       ? `🎓 Student ${rest.student_price}`
@@ -396,8 +414,12 @@
       return;
     }
 
-    const totalMains = restaurants.reduce(
-      (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.main_count) || 0),
+    const meatFishMains = restaurants.reduce(
+      (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.meat_fish_main_count) || 0),
+      0
+    );
+    const vegMains = restaurants.reduce(
+      (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.veg_main_count) || 0),
       0
     );
     const bcRests = restaurants.filter((r) => restaurantBcScore(r, state.selectedView) > 0);
@@ -410,7 +432,7 @@
       <div class="kpi-card">
         <div class="kpi-label">Selected Day</div>
         <div class="kpi-value">${esc(state.selectedView)}</div>
-        <div class="kpi-sub">${totalMains} main courses across ${restaurants.length} restaurants</div>
+        <div class="kpi-sub">${meatFishMains} meat/fish mains · ${vegMains} veg options on side</div>
       </div>
       <div class="kpi-card kpi-bc">
         <div class="kpi-label">Beef &amp; Chicken Mains</div>

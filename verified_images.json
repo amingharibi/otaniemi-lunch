@@ -8936,5 +8936,129 @@
         "ai_verdict": "ok"
       }
     ]
+  },
+  "ai1:veg:vegetarian:kasvis sienilasagne resepti": {
+    "url": "https://kotiliesi.fi/wp-content/uploads/2020/07/m6i7701_preview-768x512.jpg",
+    "source": "Kotiliesi.fi",
+    "query": "sienilasagne",
+    "matched_title": "Sienilasagne",
+    "matched_keywords": [
+      "sienilasagne"
+    ],
+    "ai_score": 44.78,
+    "ai_dish_sim": 0.351,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2020/07/m6i7701_preview-768x512.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "sienilasagne",
+        "matched_title": "Sienilasagne",
+        "matched_keywords": [
+          "sienilasagne"
+        ],
+        "ai_score": 44.78,
+        "ai_dish_sim": 0.351,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2026/11/kl_martha-stewartin-lasagne_vaaka2_preview-768x512.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "lasagne",
+        "matched_title": "Martha Stewartin lasagne",
+        "matched_keywords": [
+          "lasagne"
+        ],
+        "ai_score": 38.82,
+        "ai_dish_sim": 0.313,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2026/11/kl_aito-italialainen-lasagne_vaaka_preview-768x524.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "lasagne",
+        "matched_title": "Bolognan lasagne",
+        "matched_keywords": [
+          "lasagne"
+        ],
+        "ai_score": 36.35,
+        "ai_dish_sim": 0.287,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2026/11/kl_yhden-pannun-linssilasagne_vaaka_preview-768x528.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "lasagne",
+        "matched_title": "Pannulasagne",
+        "matched_keywords": [
+          "lasagne"
+        ],
+        "ai_score": 31.29,
+        "ai_dish_sim": 0.235,
+        "ai_verdict": "ok"
+      }
+    ]
+  },
+  "ai1:veg:vegetarian:kasvis mifu sitruunakermakastikkeessa resepti": {
+    "url": "https://www.martat.fi/wp-content/uploads/2023/01/martat_fazer_kaura_reseptikuvaukset_kasvispihvit_kauratsatsiki_vaaka_h-768x512.jpg",
+    "source": "Martat.fi",
+    "query": "kasvispihvit",
+    "matched_title": "Kauraiset kasvispihvit",
+    "matched_keywords": [
+      "kasvispihvit"
+    ],
+    "ai_score": 31.87,
+    "ai_dish_sim": 0.242,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2023/01/martat_fazer_kaura_reseptikuvaukset_kasvispihvit_kauratsatsiki_vaaka_h-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Kauraiset kasvispihvit",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 31.87,
+        "ai_dish_sim": 0.242,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2007/12/kasvispihvit-768x433.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Kasvispihvit pannulla",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 30.58,
+        "ai_dish_sim": 0.218,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2019/02/mifubolognese-768x432.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "mifu",
+        "matched_title": "Mifu-bolognese",
+        "matched_keywords": [
+          "mifu"
+        ],
+        "ai_score": 30.13,
+        "ai_dish_sim": 0.253,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2026/01/marttaliitto_apetit_kasvispihvit_paprikakastike_2_vaaka_h-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Kasvispihvit ja paprikakastike",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 27.91,
+        "ai_dish_sim": 0.206,
+        "ai_verdict": "ok"
+      }
+    ]
   }
 }

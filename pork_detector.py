@@ -35,7 +35,7 @@ _SIKA_COMPOUND_RE = re.compile(r"\bsika[-\s]\w*", re.IGNORECASE)
 _PLANT_ONLY_RE = re.compile(
     r"\b(?:"
     r"vegan|vegaani\w*|kasvis\w*|kasvisruoka|kasvislounas|vegetarian|"
-    r"tofu\w*|falafel\w*|soy|soija\w*|quorn|qourn|härkis\w*|härkäpapu\w*|"
+    r"tofu\w*|falafel\w*|soy|soija\w*|quorn|qourn|härkis\w*|härkäpapu\w*|mifu\w*|"
     r"linssi\w*|lentil\w*|bean\w*|papu\w*|pavuista|chickpea\w*|kikherne\w*|"
     r"halloum\w*|feta|goat\s+cheese|vuohenjuusto\w*|palak\s+paneer|sweet\s+potato\s+patt"
     r")\b",
@@ -199,7 +199,7 @@ def detect_protein_type(
 
     if "veg" in codes or "vegaani" in cat_low or _VEGAN_RE.search(title_en + " " + title_fi):
         return "Vegan"
-    if "kasvis" in cat_low or "k" in codes or _PLANT_ONLY_RE.search(title_en + " " + title_fi):
+    if "kasvis" in cat_low or "veg" in cat_low or "k" in codes or _PLANT_ONLY_RE.search(title_en + " " + title_fi):
         return "Vegetarian"
     return "Mixed / Other"
 

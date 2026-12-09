@@ -863,6 +863,20 @@ tr[id^="rest-"] {
   background: #fff5f5;
 }
 
+.side-card.is-veg-side {
+  border-left: 3px solid var(--safe);
+  background: #f8fcf9;
+}
+
+.side-veg-pill {
+  background: var(--safe-soft);
+  color: var(--safe);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.67rem;
+  font-weight: 700;
+}
+
 .side-thumb {
   width: 62px;
   height: 54px;
