@@ -66,7 +66,7 @@ _MEAT_WORDS_RE = re.compile(
     r"eel|fish|salmon|tuna|shrimp|prawn|meat|meatball|meatballs|lamb|prosciutto|pepperoni|veal|mutton|"
     r"possu\w*|porsaa\w*|porsas\w*|kinkku\w*|pekoni\w*|nauta\w*|naudan\w*|"
     r"broiler\w*|kana(?!nmun)\w*|kalkkuna\w*|lohi\w*|lohta|kirjoloh\w*|silak\w*|turska\w*|"
-    r"kala\w*|liha\w*|hirvi\w*|poro\w*|makkara\w*|nakki\w*|katkarapu\w*"
+    r"kala\w*|hauki\w*|kuha\w*|ahven\w*|muik\w*|kampela\w*|liha\w*|hirvi\w*|poro\w*|riista\w*|karitsa\w*|lammas\w*|ankka\w*|makkara\w*|nakki\w*|katkarapu\w*"
     r")\b",
     re.IGNORECASE,
 )
@@ -109,6 +109,10 @@ _FI_STOPWORDS = {
     "klo", "annos", "kpl", "filee", "veg", "vegaani", "vegaanista", "vegaaninen",
     "vegaanisia", "kasvis", "sopii", "sopiva", "opiskelijan", "ruispaneroidut",
     "jouluinen", "joulun", "täytetyt", "täytetty", "juhla",
+    "factoryn", "tomaattista", "rukiiset", "puolukkahillo", "kermainen",
+    "maukasta", "rapeaa", "rapeaksi", "ranskalaisia", "ranskalaiset",
+    "sitruunavinaigretellä", "kai", "yang", "prik", "thai", "dum",
+    "aasialaisittain", "intialaisella", "kreikkalaisittain", "beyond", "meat",
 }
 
 _FI_SEARCH_SYNONYMS: dict[str, str] = {
@@ -126,7 +130,14 @@ _FI_SEARCH_SYNONYMS: dict[str, str] = {
     "silakkapihvit": "silakkapihvit",
     "silakkapihvejä": "silakkapihvit",
     "lohimurekepihvit": "lohipihvit",
-    "kananlehtipihvejä": "kanapihvit",
+    "kananlehtipihvejä": "kanafilee",
+    "kanan": "kana",
+    "lehtipihvejä": "lehtipihvi",
+    "kanafilee": "kanafilee",
+    "naudanlihaa": "naudanliha",
+    "naudan": "naudanliha",
+    "parsakaalia": "parsakaali",
+    "paneroitua": "paneroitu",
     "jauhelihamureketta": "lihamureke",
     "jauhelihapihvit": "jauhelihapihvit",
     "jauhelihapihvejä": "jauhelihapihvit",
@@ -164,6 +175,15 @@ _FI_SEARCH_SYNONYMS: dict[str, str] = {
     "pyttipannu": "pyttipannu",
     "kaalikääryleitä": "kaalikääryleet",
     "kasviskaalikääryleitä": "kaalikääryleet",
+    "kasviskaaliikääryleitä": "kaalikääryleet",
+    "soijapyöryköitä": "kasvispyörykät",
+    "bataatti-munakoisopataa": "munakoiso",
+    "munakoisopataa": "munakoiso",
+    "bataatti-papupataa": "papupata",
+    "papupataa": "papupata",
+    "kasvispihvit": "kasvispihvit",
+    "juures-kasvispihvit": "kasvispihvit",
+    "kasvispihvejä": "kasvispihvit",
     "härkistä": "härkis",
     "mifua": "mifu",
     "quornia": "quorn",
@@ -182,10 +202,12 @@ _FI_SEARCH_SYNONYMS: dict[str, str] = {
     "metsäsienilasagne": "sienilasagne",
     "kinkkupastaa": "kinkkupasta",
     "kinkkupasta": "kinkkupasta",
-    "kananmunanpuolikkaat": "täytetyt kananmunat",
-    "kananmunanpuolikkaita": "täytetyt kananmunat",
+    "kananmunanpuolikkaat": "viiriäisenmunat munat",
+    "kananmunanpuolikkaita": "viiriäisenmunat munat",
     "glögiä": "glögi",
     "glögi": "glögi",
+    "hot": "hodari",
+    "dogeja": "hodari",
     "subway": "patonki",
     "muikut": "paistetut muikut",
     "uunimakkaraa": "uunimakkara",
@@ -244,16 +266,41 @@ def _clean_finnish_text(title_fi: str, title_en: str = "") -> str:
     return raw
 
 
-def _extract_fi_keywords(title_fi: str, title_en: str = "") -> list[str]:
+def _extract_fi_keywords_ranked(title_fi: str, title_en: str = "") -> tuple[list[str], list[str]]:
+    """Extract Finnish keywords, separating canonical dish synonyms so they lead queries."""
     clean = _clean_finnish_text(title_fi, title_en).lower()
     words: list[str] = []
-    for w in clean.split():
+    priority: list[str] = []
+    for raw_w in clean.split():
+        w = raw_w.strip("-")
         if len(w) <= 2 or w in _FI_STOPWORDS:
             continue
-        mapped = _FI_SEARCH_SYNONYMS.get(w, w)
-        for part in mapped.split():
-            if len(part) > 2 and part not in words:
-                words.append(part)
+        if w in _FI_SEARCH_SYNONYMS:
+            mapped = _FI_SEARCH_SYNONYMS[w]
+            for part in mapped.split():
+                if len(part) > 2:
+                    if part not in words:
+                        words.append(part)
+                    if part not in priority:
+                        priority.append(part)
+            continue
+        sub_tokens = [s for s in w.split("-") if len(s) > 2 and s not in _FI_STOPWORDS] if "-" in w else [w]
+        for sub in sub_tokens:
+            if sub in _FI_SEARCH_SYNONYMS:
+                mapped = _FI_SEARCH_SYNONYMS[sub]
+                for part in mapped.split():
+                    if len(part) > 2:
+                        if part not in words:
+                            words.append(part)
+                        if part not in priority:
+                            priority.append(part)
+            elif sub not in words:
+                words.append(sub)
+    return words, priority
+
+
+def _extract_fi_keywords(title_fi: str, title_en: str = "") -> list[str]:
+    words, _ = _extract_fi_keywords_ranked(title_fi, title_en)
     return words
 
 
@@ -324,13 +371,16 @@ def _wp_search_site(
     kws: list[str],
     is_veg: bool,
     is_pork: bool,
-) -> tuple[float, dict] | None:
+    title_fi: str = "",
+) -> list[tuple[float, dict]]:
     try:
         data = _fetch_wp_raw(endpoint, query)
         if not data:
-            return None
+            return []
 
-        best: tuple[float, dict] | None = None
+        dish_low = (title_fi or "").lower()
+        hits: list[tuple[float, dict]] = []
+        seen_urls: set[str] = set()
         for item in data:
             title = html.unescape(re.sub(r"<[^>]+>", "", ((item.get("title") or {}).get("rendered") or ""))).strip()
             if not title or _NON_FOOD_SPAM_RE.search(title):
@@ -342,7 +392,7 @@ def _wp_search_site(
                 or emb.get("source_url")
                 or ""
             )
-            if not img_url or not img_url.startswith("http"):
+            if not img_url or not img_url.startswith("http") or img_url in seen_urls:
                 continue
 
             if is_veg and _MEAT_WORDS_RE.search(title):
@@ -350,30 +400,60 @@ def _wp_search_site(
             if not is_pork and _PORK_WORDS_RE.search(title):
                 continue
 
-            matched = _fi_stem_matches(title.lower(), kws)
+            title_low = title.lower()
+            matched = _fi_stem_matches(title_low, kws)
             if not matched:
                 continue
 
             sc = len(matched) * 5.0
-            # Bonus if query itself appears in title
-            if query.lower()[:6] in title.lower():
+            if title_low == query.lower() or any(title_low == kw for kw in kws):
+                sc += 8.0
+            elif query.lower()[:6] in title_low:
                 sc += 3.0
-            # Slight penalty for vegan substitute recipes when searching non-veg dish
-            if not is_veg and re.search(r"\bvegaan\w*", title, re.I):
+            if not is_veg and re.search(r"\bvegaan\w*", title_low):
                 sc -= 2.0
+            if "kik" in title_low and "kik" not in dish_low:
+                sc -= 8.0
+            if re.search(r"piirak|torttu|muffini|kakku", title_low) and not re.search(r"piirak|torttu|muffini|kakku", dish_low):
+                sc -= 4.0
+            if "pasta" in title_low and not re.search(r"pasta|lasagn|nuudel|spaget", dish_low):
+                sc -= 4.0
 
-            cand = {
-                "url": img_url,
-                "source": site_name,
-                "query": query,
-                "matched_title": title[:140],
-                "matched_keywords": matched,
-            }
-            if best is None or sc > best[0]:
-                best = (sc, cand)
-        return best
+            seen_urls.add(img_url)
+            hits.append((
+                sc,
+                {
+                    "url": img_url,
+                    "source": site_name,
+                    "query": query,
+                    "matched_title": title[:140],
+                    "matched_keywords": matched,
+                },
+            ))
+        hits.sort(key=lambda x: x[0], reverse=True)
+        return hits
     except Exception:
+        return []
+
+
+def _merge_scored_candidates(hits: list[tuple[float, dict]], limit: int = 5) -> dict | None:
+    if not hits:
         return None
+    hits_sorted = sorted(hits, key=lambda x: x[0], reverse=True)
+    cands: list[dict] = []
+    seen_urls: set[str] = set()
+    for _, cand in hits_sorted:
+        u = cand.get("url") or ""
+        if u and u not in seen_urls:
+            seen_urls.add(u)
+            cands.append(cand)
+        if len(cands) >= limit:
+            break
+    if not cands:
+        return None
+    top = dict(cands[0])
+    top["candidates"] = cands
+    return top
 
 
 def _search_finnish_sites(
@@ -384,7 +464,7 @@ def _search_finnish_sites(
     is_pork: bool,
 ) -> dict | None:
     """Search authentic Finnish recipe websites using Finnish dish keywords."""
-    kws = _extract_fi_keywords(title_fi, title_en)
+    kws, priority_kws = _extract_fi_keywords_ranked(title_fi, title_en)
     if not kws:
         return None
 
@@ -412,27 +492,36 @@ def _search_finnish_sites(
             ("Martat.fi", "https://www.martat.fi/wp-json/wp/v2/recipe"),
         ]
 
-    # Candidate Finnish search queries: 2-word core phrase, primary noun, then longest compound nouns
+    # Candidate Finnish search queries: synonym nouns first, then 2-word core phrase, then longest nouns
     queries: list[str] = []
+    if "kana" in kws and "lehtipihvi" in kws:
+        queries.append("kanafilee")
+        if "kanafilee" not in kws:
+            kws.append("kanafilee")
+    if len(priority_kws) >= 2:
+        queries.append(" ".join(priority_kws[:2]))
+    for pw in priority_kws[:2]:
+        if pw not in queries:
+            queries.append(pw)
     if len(kws) >= 2:
-        queries.append(" ".join(kws[:2]))
+        q2 = " ".join(kws[:2])
+        if q2 not in queries:
+            queries.append(q2)
     if kws and kws[0] not in queries:
         queries.append(kws[0])
     for w in sorted(kws, key=len, reverse=True)[:2]:
         if w not in queries:
             queries.append(w)
 
+    all_hits: list[tuple[float, dict]] = []
     for q in queries[:3]:
-        best: tuple[float, dict] | None = None
         for sname, surl in sites:
-            hit = _wp_search_site(sname, surl, q, kws, is_veg=is_veg, is_pork=is_pork)
-            if hit and (best is None or hit[0] > best[0]):
-                best = hit
-            if best and best[0] >= 8.0:
-                return best[1]
-        if best:
-            return best[1]
-    return None
+            site_hits = _wp_search_site(sname, surl, q, kws, is_veg=is_veg, is_pork=is_pork, title_fi=title_fi)
+            if site_hits:
+                all_hits.extend(site_hits)
+        if all_hits and max(h[0] for h in all_hits) >= 13.0 and len({h[1]["url"] for h in all_hits}) >= 3:
+            break
+    return _merge_scored_candidates(all_hits, limit=5)
 
 
 def _search_bing_finnish(
@@ -525,46 +614,66 @@ def _search_bing_finnish(
     return None
 
 
-def _finnish_category_fallback(title_fi: str, title_en: str, category: str, is_veg: bool, is_pork: bool) -> dict | None:
-    """Fallback to broad Finnish dish categories on Finnish recipe websites (never Wikipedia)."""
+def _fallback_keywords(title_fi: str, title_en: str, category: str, is_veg: bool, is_pork: bool) -> list[str]:
     low = f"{title_fi} {title_en} {category}".lower()
     cat_low = (category or "").lower()
 
-    if "soup" in cat_low or "keitto" in low:
-        cat_kw = "hernekeitto" if "herne" in low else ("kalakeitto" if ("kala" in low or "lohi" in low) else "kasvissosekeitto" if is_veg else "sosekeitto")
-    elif "salad" in cat_low or "salaatti" in low:
-        cat_kw = "salaatti"
-    elif "dessert" in cat_low or any(w in low for w in ("cake", "pie", "mousse", "quark", "pancake", "kakku", "piirakka", "rahka", "vaahto", "jälkiruoka", "lettu")):
-        cat_kw = "pannukakku" if ("lettu" in low or "pannukak" in low) else ("juustokakku" if "kakku" in low or "cake" in low else "marjarahka")
-    elif is_veg:
-        cat_kw = "tofu" if "tofu" in low else ("lasagne" if "lasagn" in low else "kasvispata")
-    elif is_pork:
-        cat_kw = "possu"
-    elif any(w in low for w in ("salmon", "cod", "fish", "lohi", "turska", "kala", "muikku", "silakka")):
-        cat_kw = "uunilohi"
-    elif any(w in low for w in ("chicken", "kana", "broiler")):
-        cat_kw = "kanakastike"
-    elif any(w in low for w in ("glögi", "mulled", "kahvi", "coffee")):
-        cat_kw = "glögi"
-    elif any(w in low for w in ("sandwich", "subway", "patonki", "leipä", "bread")):
-        cat_kw = "patonki"
-    elif any(w in low for w in ("beef", "nauta", "hirvi", "lihapulla", "meatball", "jauheliha", "pihvi")):
-        cat_kw = "lihapyörykät"
-    elif any(w in low for w in ("cheese", "juusto")):
-        cat_kw = "juusto"
-    else:
-        cat_kw = "lasagne"
+    if "soup" in cat_low or re.search(r"\bkeitto\w*", low):
+        if "herne" in low:
+            return ["hernekeitto", "sosekeitto"]
+        if re.search(r"\b(?:kala\w*|lohi\w*|lohta)\b", low):
+            return ["kalakeitto", "lohikeitto"]
+        return ["kasvissosekeitto", "kasviskeitto"] if is_veg else ["sosekeitto", "liwakeitto"]
+    if "salad" in cat_low or re.search(r"\bsalaatti\w*", low):
+        return ["salaatti", "perunasalaatti"]
+    if "dessert" in cat_low or re.search(r"\b(?:cake|pie|mousse|quark|pancake|kakku\w*|piirak\w*|rahka\w*|vaahto\w*|jälkiruoka|lettu\w*)\b", low):
+        if re.search(r"lettu|pannukak", low):
+            return ["pannukakku", "letut"]
+        if re.search(r"kakku|cake", low):
+            return ["juustokakku", "täytekakku"]
+        return ["marjarahka", "kiisseli"]
+    if is_veg:
+        if "tofu" in low:
+            return ["tofu", "kasvispihvit", "kasvispata"]
+        if "lasagn" in low:
+            return ["sienilasagne", "lasagne", "kasvispata"]
+        if re.search(r"pyöryk|pulla|pihvi", low):
+            return ["kasvispyörykät", "kasvispihvit", "kasvispata"]
+        return ["kasvispihvit", "kasvispata", "papupata", "tofu"]
+    if is_pork:
+        return ["possu", "porsaanleike", "nyhtöpossu", "kinkkupasta"]
+    if re.search(r"\b(?:chicken|kana\w*|broiler\w*)\b", low):
+        return ["kanafilee", "kanakastike", "broileripata"]
+    if re.search(r"\b(?:salmon|cod|fish|lohi\w*|lohta|kirjoloh\w*|turska\w*|kala\w*|muik\w*|silak\w*)\b", low):
+        return ["loimulohi", "uunilohi", "paistetut muikut"]
+    if re.search(r"\b(?:glögi\w*|mulled|kahvi\w*|coffee)\b", low):
+        return ["glögi", "joulutorttu"]
+    if re.search(r"\b(?:sandwich|subway|patonki\w*|leipä\w*|bread)\b", low):
+        return ["patonki", "saaristolaisleipä"]
+    if re.search(r"\b(?:beef|nauta|naudan\w*|hirvi\w*|lihapulla\w*|meatball\w*|jauheliha\w*|pihvi\w*)\b", low):
+        return ["jauhelihapihvit", "naudanliha", "lihapyörykät"]
+    if re.search(r"\b(?:cheese|juusto\w*)\b", low):
+        return ["juustotarjotin", "juusto"]
+    return ["lasagne", "pasta"]
 
+
+def _finnish_category_fallback(title_fi: str, title_en: str, category: str, is_veg: bool, is_pork: bool) -> dict | None:
+    """Fallback to broad Finnish dish categories on Finnish recipe websites (never Wikipedia)."""
+    cat_kws = _fallback_keywords(title_fi, title_en, category, is_veg, is_pork)
     sites = [
         ("Kotiliesi.fi", "https://kotiliesi.fi/wp-json/wp/v2/resepti"),
         ("Martat.fi", "https://www.martat.fi/wp-json/wp/v2/recipe"),
         ("Kinuskikissa.fi", "https://www.kinuskikissa.fi/wp-json/wp/v2/posts"),
     ]
-    for sname, surl in sites:
-        hit = _wp_search_site(sname, surl, cat_kw, [cat_kw], is_veg=is_veg, is_pork=is_pork)
-        if hit:
-            return hit[1]
-    return None
+    all_hits: list[tuple[float, dict]] = []
+    for cat_kw in cat_kws[:2]:
+        for sname, surl in sites:
+            site_hits = _wp_search_site(sname, surl, cat_kw, [cat_kw], is_veg=is_veg, is_pork=is_pork, title_fi=title_fi)
+            if site_hits:
+                all_hits.extend(site_hits)
+        if len({h[1]["url"] for h in all_hits}) >= 3:
+            break
+    return _merge_scored_candidates(all_hits, limit=5)
 
 
 def _is_cached_entry_valid(entry: dict, is_veg: bool, is_pork: bool) -> bool:
@@ -598,7 +707,7 @@ def fetch_dish_image(
     """Return a Finnish-website food photo matched using Finnish dish keywords."""
     query = build_food_query(title_en, category=category, is_veg=is_veg, title_fi=title_fi)
     kws = _extract_fi_keywords(title_fi, title_en)
-    key = f"fi1:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{query.lower()}"
+    key = f"fi2:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{query.lower()}"
 
     with _LOCK:
         verified = _load_verified()
@@ -690,6 +799,7 @@ def enrich_dishes_with_images(
             d["image_matched_title"] = info.get("matched_title", "")
             d["image_matched_keywords"] = info.get("matched_keywords", [])
             d["google_images_url"] = info.get("google_images_url", "")
+            d["_image_candidates"] = info.get("candidates", [])
         else:
             d["image_url"] = ""
             d["image_source"] = ""
@@ -697,6 +807,68 @@ def enrich_dishes_with_images(
             d["image_matched_title"] = ""
             d["image_matched_keywords"] = []
             d["google_images_url"] = google_images_link(t_en, t_fi)
+            d["_image_candidates"] = []
+
+
+def deduplicate_day_images(restaurants: list[dict]) -> None:
+    """Ensure distinct dish photos per weekday across all restaurants."""
+    sites = [
+        ("Kotiliesi.fi", "https://kotiliesi.fi/wp-json/wp/v2/resepti"),
+        ("Martat.fi", "https://www.martat.fi/wp-json/wp/v2/recipe"),
+        ("Viimeistämuruamyöten", "https://viimeistamuruamyoten.com/wp-json/wp/v2/posts"),
+    ]
+    days_seen: set[str] = set()
+    for r in restaurants:
+        days_seen.update((r.get("days") or {}).keys())
+
+    for day in sorted(days_seen):
+        day_dishes: list[dict] = []
+        for r in restaurants:
+            day_data = (r.get("days") or {}).get(day) or {}
+            day_dishes.extend(day_data.get("dishes") or [])
+
+        # Prioritize main courses when claiming primary URLs
+        day_dishes.sort(key=lambda x: (0 if x.get("is_main_course") else 1))
+        used_urls: set[str] = set()
+
+        for d in day_dishes:
+            cands = d.pop("_image_candidates", None) or []
+            cur_url = d.get("image_url") or ""
+            if cur_url and cur_url not in used_urls:
+                used_urls.add(cur_url)
+                continue
+
+            replacement: dict | None = None
+            for cand in cands:
+                u = cand.get("url") or ""
+                if u and u not in used_urls:
+                    replacement = cand
+                    break
+
+            if replacement is None and cur_url in used_urls:
+                is_veg = d.get("protein_type") in ("Vegan", "Vegetarian")
+                is_pork = d.get("pork_status") in ("confirmed", "likely")
+                for kw in _fallback_keywords(d.get("title_fi") or "", d.get("title_en") or "", d.get("category") or "", is_veg, is_pork):
+                    for sname, surl in sites:
+                        hits = _wp_search_site(sname, surl, kw, [kw], is_veg=is_veg, is_pork=is_pork, title_fi=d.get("title_fi") or "")
+                        for _, cand in hits:
+                            if cand["url"] not in used_urls:
+                                replacement = cand
+                                break
+                        if replacement:
+                            break
+                    if replacement:
+                        break
+
+            if replacement:
+                d["image_url"] = replacement.get("url", "")
+                d["image_source"] = replacement.get("source", "")
+                d["image_query"] = replacement.get("query", "")
+                d["image_matched_title"] = replacement.get("matched_title", "")
+                d["image_matched_keywords"] = replacement.get("matched_keywords", [])
+                used_urls.add(d["image_url"])
+            elif cur_url:
+                used_urls.add(cur_url)
 
 
 def audit_dishes_images(restaurants: list[dict]) -> dict:

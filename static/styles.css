@@ -159,6 +159,94 @@ a:hover {
   margin-bottom: 14px;
 }
 
+.quick-jumps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.jump-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.jump-chip:hover {
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+
+.jump-chip.safe {
+  background: var(--safe-soft);
+  color: var(--safe);
+  border-color: var(--safe-border);
+}
+
+.jump-chip.pork {
+  background: var(--pork-soft);
+  color: var(--pork);
+  border-color: var(--pork-border);
+}
+
+.jump-chip.budget {
+  background: var(--amber-soft);
+  color: #92400e;
+  border-color: var(--amber-border);
+}
+
+.table-section,
+tr[id^="rest-"] {
+  scroll-margin-top: 120px;
+}
+
+.hours-status-pill {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.hours-status-pill.open {
+  background: var(--safe-soft);
+  color: var(--safe);
+  border: 1px solid var(--safe-border);
+}
+
+.hours-status-pill.closing {
+  background: var(--amber-soft);
+  color: #92400e;
+  border: 1px solid var(--amber-border);
+}
+
+.hours-status-pill.closed {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+
 .day-tabs {
   display: flex;
   gap: 8px;
@@ -935,7 +1023,36 @@ a:hover {
   }
 }
 
+@media (max-width: 768px) {
+  .controls-card {
+    position: sticky;
+    top: 8px;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.09);
+  }
+}
+
 @media (max-width: 600px) {
+  .day-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .day-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .day-tab {
+    flex: 0 0 auto;
+    padding: 7px 12px;
+    font-size: 0.84rem;
+  }
+
   .overview-tab {
     margin-left: 0;
   }

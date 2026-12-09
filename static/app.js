@@ -7,10 +7,84 @@
     dishIndex: new Map(),
   };
 
+  function getHelsinkiNow() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/Helsinki",
+        weekday: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      const h = parseInt(map.hour, 10) % 24;
+      const m = parseInt(map.minute, 10);
+      const weekday = WEEKDAYS.includes(map.weekday) ? map.weekday : null;
+      return { weekday, minutes: h * 60 + m };
+    } catch (_) {
+      const d = new Date();
+      const idx = d.getDay();
+      return {
+        weekday: idx >= 1 && idx <= 5 ? WEEKDAYS[idx - 1] : null,
+        minutes: d.getHours() * 60 + d.getMinutes(),
+      };
+    }
+  }
+
   function getTodayWeekday() {
-    const idx = new Date().getDay(); // 0 Sun .. 6 Sat
-    if (idx >= 1 && idx <= 5) return WEEKDAYS[idx - 1];
-    return null;
+    return getHelsinkiNow().weekday;
+  }
+
+  function parseMinutes(hhmm) {
+    const [h, m] = hhmm.split(":").map((x) => parseInt(x, 10));
+    return h * 60 + m;
+  }
+
+  function buildLunchStatusBadge(rest) {
+    if (!state.todayWeekday || state.selectedView !== state.todayWeekday) {
+      return "";
+    }
+    const { minutes } = getHelsinkiNow();
+    let openMin = null;
+    let closeMin = null;
+    let openLabel = "";
+
+    if (rest.id === "tietotekniikantalo") {
+      openMin = 10 * 60 + 30;
+      closeMin = 18 * 60;
+      openLabel = "10:30";
+    } else {
+      const m = String(rest.hours || "").match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/);
+      if (m) {
+        openLabel = m[1];
+        openMin = parseMinutes(m[1]);
+        closeMin = parseMinutes(m[2]);
+      }
+    }
+
+    if (openMin === null || closeMin === null) return "";
+
+    if (minutes < openMin) {
+      return `<span class="hours-status-pill closed">Opens ${esc(openLabel)}</span>`;
+    }
+    if (minutes >= closeMin) {
+      return `<span class="hours-status-pill closed">Lunch ended</span>`;
+    }
+
+    const rem = closeMin - minutes;
+    const lateMatch = String(rest.hours || "").match(/Late lunch\s+(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/i);
+    if (lateMatch) {
+      const lateStart = parseMinutes(lateMatch[1]);
+      const lateEnd = parseMinutes(lateMatch[2]);
+      if (minutes >= lateStart && minutes < lateEnd) {
+        return `<span class="hours-status-pill closing">Late lunch €7.90 (${lateEnd - minutes}m left)</span>`;
+      }
+    }
+
+    if (rem <= 30) {
+      return `<span class="hours-status-pill closing">Closing in ${rem}m</span>`;
+    }
+    return `<span class="hours-status-pill open">Open now</span>`;
   }
 
   function getDefaultWeekday() {
@@ -209,15 +283,20 @@
       ? `<div class="sides-list">${sides.map((d) => renderSideCard(d, rest)).join("")}</div>`
       : `<div class="empty-row-cell">No soups/sides match current filters.</div>`;
 
+    const priceLabel = rest.price_tier === "budget"
+      ? `🎓 Student ${rest.student_price}`
+      : `🥗 Buffet ${rest.student_price}`;
+    const statusPill = buildLunchStatusBadge(rest);
+
     return `
-      <tr>
+      <tr id="rest-${esc(rest.id)}">
         <td class="col-restaurant">
           <a class="rest-name" href="${esc(rest.url)}" target="_blank" rel="noopener noreferrer">
             ${esc(rest.name)} ↗
           </a>
           <div class="rest-meta">${esc(rest.address)}</div>
-          <div class="rest-meta">🕒 ${esc(rest.hours)}</div>
-          <span class="price-badge ${priceClass}">${esc(rest.student_price)}</span>
+          <div class="rest-meta">🕒 ${esc(rest.hours)} ${statusPill}</div>
+          <span class="price-badge ${priceClass}">${esc(priceLabel)}</span>
           <div class="price-detail">${esc(rest.price_summary)}</div>
           ${portionNoteHtml}
           ${themeHtml}
@@ -294,6 +373,11 @@
     document.getElementById("pork-table-title").textContent = `Restaurants Serving Pork in Main Courses — ${day}`;
     document.getElementById("safe-count-badge").textContent = `${safeRests.length} restaurant${safeRests.length === 1 ? "" : "s"}`;
     document.getElementById("pork-count-badge").textContent = `${porkRests.length} restaurant${porkRests.length === 1 ? "" : "s"}`;
+
+    const jumpSafe = document.getElementById("jump-safe");
+    const jumpPork = document.getElementById("jump-pork");
+    if (jumpSafe) jumpSafe.textContent = `🌿 Pork-Free (${safeRests.length})`;
+    if (jumpPork) jumpPork.textContent = `🥓 Pork Mains (${porkRests.length})`;
 
     const safeBody = document.getElementById("safe-table-body");
     safeBody.innerHTML = safeRests.length
@@ -453,13 +537,16 @@
 
     const dailyEl = document.getElementById("daily-view");
     const weeklyEl = document.getElementById("weekly-view");
+    const quickJumps = document.getElementById("quick-jumps");
 
     if (state.selectedView === "WEEKLY") {
       dailyEl.classList.add("hidden");
+      if (quickJumps) quickJumps.classList.add("hidden");
       weeklyEl.classList.remove("hidden");
       renderWeeklyMatrix(restaurants);
     } else {
       weeklyEl.classList.add("hidden");
+      if (quickJumps) quickJumps.classList.remove("hidden");
       dailyEl.classList.remove("hidden");
       renderDailyView(restaurants);
     }
