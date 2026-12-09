@@ -56,38 +56,38 @@ a:hover {
 .site-header {
   background: linear-gradient(135deg, #17352b 0%, #0f4c5c 100%);
   color: #fff;
-  padding: 26px 0 24px;
-  border-bottom: 4px solid #d97706;
+  padding: 18px 0 16px;
+  border-bottom: 3px solid #d97706;
 }
 
 .header-inner {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
-  gap: 20px;
+  align-items: center;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
 .eyebrow {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   color: #fde68a;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .brand-block h1 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: 1.65rem;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
 .subtitle {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: #d1fae5;
-  max-width: 720px;
-  font-size: 0.95rem;
+  max-width: 680px;
+  font-size: 0.9rem;
 }
 
 .header-meta {
@@ -154,17 +154,15 @@ a:hover {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 18px;
-  box-shadow: var(--shadow);
-  margin-bottom: 16px;
+  padding: 10px 14px;
+  box-shadow: 0 2px 10px rgba(31, 41, 55, 0.04);
+  margin-bottom: 14px;
 }
 
 .day-tabs {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
 }
 
 .day-tab {
@@ -211,39 +209,6 @@ a:hover {
   background: #312e81;
   border-color: #312e81;
   color: #fff;
-}
-
-.filters-row {
-  display: grid;
-  grid-template-columns: minmax(175px, 215px) minmax(175px, 215px) minmax(225px, 265px) 1fr;
-  gap: 12px;
-  padding-top: 12px;
-  align-items: end;
-}
-
-.filter-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.filter-group label {
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.filter-group select,
-.filter-group input {
-  width: 100%;
-  padding: 8px 11px;
-  border: 1px solid #d5cec2;
-  border-radius: 9px;
-  font-size: 0.88rem;
-  background: #fff;
-  color: var(--text);
 }
 
 /* Summary Strip */
@@ -965,18 +930,12 @@ a:hover {
 }
 
 @media (max-width: 900px) {
-  .filters-row {
-    grid-template-columns: 1fr 1fr;
-  }
   .header-meta {
     align-items: flex-start;
   }
 }
 
 @media (max-width: 600px) {
-  .filters-row {
-    grid-template-columns: 1fr;
-  }
   .overview-tab {
     margin-left: 0;
   }

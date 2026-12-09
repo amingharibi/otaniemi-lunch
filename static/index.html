@@ -10,10 +10,10 @@
   <header class="site-header">
     <div class="container header-inner">
       <div class="brand-block">
-        <div class="eyebrow">OTANIEMI CAMPUS • WEEKLY BUFFET &amp; STUDENT LUNCH</div>
+        <div class="eyebrow">OTANIEMI CAMPUS • LUNCH GUIDE</div>
         <h1>Otaniemi Lunch Menu Board</h1>
         <p class="subtitle">
-          Live English menus with real dish photos, Tietotekniikantalo €3.10 per-course meat piece limits, and automatic Pork vs. Pork-Free restaurant separation.
+          English menus with dish photos, Tietotekniikantalo €3.10 meat piece limits, and Pork-Free vs. Pork tables.
         </p>
       </div>
       <div class="header-meta">
@@ -22,15 +22,15 @@
           <span class="meta-pill muted" id="updated-badge">Updating...</span>
         </div>
         <button id="refresh-btn" class="btn-primary" type="button">
-          <span class="btn-icon">↻</span> Refresh Live Menus
+          <span class="btn-icon">↻</span> Refresh
         </button>
       </div>
     </div>
   </header>
 
   <main class="container main-content">
-    <!-- Controls Bar -->
-    <section class="controls-card" aria-label="Menu navigation and filters">
+    <!-- Day & Week Navigation -->
+    <section class="controls-card" aria-label="Day and week navigation">
       <div class="day-tabs" id="day-tabs" role="tablist">
         <button class="day-tab" data-view="Monday" type="button">Monday</button>
         <button class="day-tab" data-view="Tuesday" type="button">Tuesday</button>
@@ -38,41 +38,6 @@
         <button class="day-tab" data-view="Thursday" type="button">Thursday</button>
         <button class="day-tab" data-view="Friday" type="button">Friday</button>
         <button class="day-tab overview-tab" data-view="WEEKLY" type="button">📅 Full Week Overview</button>
-      </div>
-
-      <div class="filters-row">
-        <div class="filter-group">
-          <label for="price-filter">Price Tier</label>
-          <select id="price-filter">
-            <option value="all">All Prices</option>
-            <option value="budget">€3.10 / Course (Student)</option>
-            <option value="over10">€10+ Buffets</option>
-          </select>
-        </div>
-
-        <div class="filter-group">
-          <label for="diet-filter">Diet Filter</label>
-          <select id="diet-filter">
-            <option value="all">All Dishes</option>
-            <option value="veg">Veg / Vegan Only</option>
-            <option value="G">Gluten-Free (G)</option>
-            <option value="L">Lactose-Free (L)</option>
-            <option value="M">Dairy-Free (M)</option>
-          </select>
-        </div>
-
-        <div class="filter-group">
-          <label for="pork-scope">Pork Separation Rule</label>
-          <select id="pork-scope">
-            <option value="mains" selected>Main Courses Only (Default)</option>
-            <option value="anywhere">Include Soups &amp; Salads</option>
-          </select>
-        </div>
-
-        <div class="filter-group search-group">
-          <label for="search-input">Search Dishes</label>
-          <input id="search-input" type="search" placeholder="Search chicken, salmon, tofu, pasta..." />
-        </div>
       </div>
     </section>
 

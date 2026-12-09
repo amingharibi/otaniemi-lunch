@@ -4,10 +4,6 @@
     data: null,
     selectedView: getViewFromUrl(),
     todayWeekday: getTodayWeekday(),
-    priceFilter: "all",
-    dietFilter: "all",
-    porkScope: "mains",
-    search: "",
     dishIndex: new Map(),
   };
 
@@ -56,36 +52,12 @@
       .replace(/"/g, "&quot;");
   }
 
-  function matchesDiet(dish, dietFilter) {
-    if (dietFilter === "all") return true;
-    const codes = (dish.diet_codes || []).map((c) => c.toUpperCase());
-    if (dietFilter === "veg") {
-      return (
-        dish.protein_type === "Vegan" ||
-        dish.protein_type === "Vegetarian" ||
-        codes.includes("VEG") ||
-        codes.includes("K")
-      );
-    }
-    return codes.includes(dietFilter.toUpperCase());
-  }
-
-  function matchesSearch(dish, query) {
-    if (!query) return true;
-    const hay = `${dish.title_en} ${dish.title_fi} ${dish.protein_type} ${dish.category}`.toLowerCase();
-    return hay.includes(query.toLowerCase());
-  }
-
   function isPorkTrigger(dish) {
     return dish.pork_status === "confirmed" || dish.pork_status === "likely";
   }
 
-  function restaurantHasPork(dayData, porkScope) {
-    const summary = dayData?.summary || {};
-    if (porkScope === "anywhere") {
-      return Boolean(summary.has_pork_anywhere);
-    }
-    return Boolean(summary.has_pork_in_mains);
+  function restaurantHasPork(dayData) {
+    return Boolean(dayData?.summary?.has_pork_in_mains);
   }
 
   function buildPorkBadge(dish) {
@@ -195,11 +167,8 @@
 
   function renderRestaurantRow(rest, dayData, isPorkTable) {
     const allDishes = dayData?.dishes || [];
-    const filtered = allDishes.filter(
-      (d) => matchesDiet(d, state.dietFilter) && matchesSearch(d, state.search)
-    );
-    const mains = filtered.filter((d) => d.is_main_course);
-    const sides = filtered.filter((d) => !d.is_main_course);
+    const mains = allDishes.filter((d) => d.is_main_course);
+    const sides = allDishes.filter((d) => !d.is_main_course);
     const summary = dayData?.summary || {};
 
     const priceClass = rest.price_tier === "budget" ? "budget" : "over10";
@@ -208,17 +177,15 @@
     let porkAlertHtml = "";
     const porkMains = summary.pork_dishes_mains || [];
     const porkOther = summary.pork_dishes_other || [];
-    if (isPorkTable && (porkMains.length || porkOther.length)) {
-      const items = [...porkMains, ...(state.porkScope === "anywhere" ? porkOther : [])]
-        .map((p) => `• ${esc(p.title_en)}`)
-        .join("<br>");
+    if (isPorkTable && porkMains.length) {
+      const items = porkMains.map((p) => `• ${esc(p.title_en)}`).join("<br>");
       porkAlertHtml = `
         <div class="pork-alert-box">
           <strong>Pork Detected:</strong>
           ${items}
         </div>
       `;
-    } else if (!isPorkTable && porkOther.length && state.porkScope === "mains") {
+    } else if (!isPorkTable && porkOther.length) {
       const items = porkOther.map((p) => esc(p.title_en)).join(", ");
       porkAlertHtml = `
         <div class="pork-alert-box">
@@ -311,46 +278,37 @@
 
   function renderDailyView(restaurants) {
     const day = state.selectedView;
-    const filteredRests = restaurants.filter((r) => {
-      if (state.priceFilter === "all") return true;
-      return r.price_tier === state.priceFilter;
-    });
-
     const safeRests = [];
     const porkRests = [];
 
-    for (const r of filteredRests) {
+    for (const r of restaurants) {
       const dayData = r.days?.[day];
-      if (restaurantHasPork(dayData, state.porkScope)) {
+      if (restaurantHasPork(dayData)) {
         porkRests.push(r);
       } else {
         safeRests.push(r);
       }
     }
 
-    const scopeLabel = state.porkScope === "anywhere" ? "Menus (All Courses)" : "Main Courses";
-    document.getElementById("safe-table-title").textContent = `Pork-Free ${scopeLabel} — ${day}`;
-    document.getElementById("pork-table-title").textContent = `Restaurants Serving Pork in ${scopeLabel} — ${day}`;
+    document.getElementById("safe-table-title").textContent = `Pork-Free Main Courses — ${day}`;
+    document.getElementById("pork-table-title").textContent = `Restaurants Serving Pork in Main Courses — ${day}`;
     document.getElementById("safe-count-badge").textContent = `${safeRests.length} restaurant${safeRests.length === 1 ? "" : "s"}`;
     document.getElementById("pork-count-badge").textContent = `${porkRests.length} restaurant${porkRests.length === 1 ? "" : "s"}`;
 
     const safeBody = document.getElementById("safe-table-body");
     safeBody.innerHTML = safeRests.length
       ? safeRests.map((r) => renderRestaurantRow(r, r.days?.[day], false)).join("")
-      : `<tr><td colspan="3" class="empty-row-cell">No pork-free restaurants match the selected filters for ${esc(day)}.</td></tr>`;
+      : `<tr><td colspan="3" class="empty-row-cell">No pork-free restaurants listed for ${esc(day)}.</td></tr>`;
 
     const porkBody = document.getElementById("pork-table-body");
     porkBody.innerHTML = porkRests.length
       ? porkRests.map((r) => renderRestaurantRow(r, r.days?.[day], true)).join("")
-      : `<tr><td colspan="3" class="empty-row-cell">Great news! No restaurants serve pork in ${scopeLabel.toLowerCase()} on ${esc(day)}.</td></tr>`;
+      : `<tr><td colspan="3" class="empty-row-cell">Great news! No restaurants serve pork in main courses on ${esc(day)}.</td></tr>`;
 
-    renderSummaryStrip(filteredRests, safeRests, porkRests);
+    renderSummaryStrip(restaurants, safeRests, porkRests);
   }
 
   function renderWeeklyMatrix(restaurants) {
-    const filteredRests = restaurants.filter(
-      (r) => state.priceFilter === "all" || r.price_tier === state.priceFilter
-    );
     const table = document.getElementById("weekly-matrix");
     const head = `
       <thead>
@@ -361,11 +319,11 @@
       </thead>
     `;
 
-    const rows = filteredRests
+    const rows = restaurants
       .map((r) => {
         const cells = WEEKDAYS.map((d) => {
           const dayData = r.days?.[d];
-          const hasPork = restaurantHasPork(dayData, state.porkScope);
+          const hasPork = restaurantHasPork(dayData);
           const mains = (dayData?.dishes || []).filter((x) => x.is_main_course);
           const badge = hasPork
             ? `<span class="matrix-status pork">Pork in Mains</span>`
@@ -399,7 +357,7 @@
       .join("");
 
     table.innerHTML = head + `<tbody>${rows}</tbody>`;
-    renderSummaryStrip(filteredRests, [], []);
+    renderSummaryStrip(restaurants, [], []);
   }
 
   function openDishModal(dishId) {
@@ -562,26 +520,6 @@
 
   window.addEventListener("hashchange", () => {
     state.selectedView = getViewFromUrl();
-    render();
-  });
-
-  document.getElementById("price-filter").addEventListener("change", (e) => {
-    state.priceFilter = e.target.value;
-    render();
-  });
-
-  document.getElementById("diet-filter").addEventListener("change", (e) => {
-    state.dietFilter = e.target.value;
-    render();
-  });
-
-  document.getElementById("pork-scope").addEventListener("change", (e) => {
-    state.porkScope = e.target.value;
-    render();
-  });
-
-  document.getElementById("search-input").addEventListener("input", (e) => {
-    state.search = e.target.value;
     render();
   });
 
