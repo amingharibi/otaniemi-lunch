@@ -53,6 +53,8 @@ _NON_FOOD_SPAM_RE = re.compile(
     r"minecraft|roblox|fortnite|pokemon|pikachu|genshin|nft|crypto|"
     r"iphone|samsung|laptop|movie|netflix|spotify|album|lyrics|cosplay|fanart|"
     r"areena|televisio|elokuva|hiusmalli|kampaus|"
+    r"kotiliesi19\d\d|kristaylinen|illallinen|juhannusmenu|pääsiäismenu|"
+    r"päiväretk\w*|talviretki|retkiruok\w*|kokkikoulu|\bkirja\b|julkaistu|virtuaalinen|\bkutsut\b|arkisto|nostalgia|"
     r"raw|uncooked|package|packaging|supermarket|grocery|nutrition\s+label|"
     r"infographic|chart|clipart|vector|cartoon|drawing|illustration|logo|icon|"
     r"menu\s+template|book\s+cover|poster|diagram|flag|map|coat\s+of\s+arms|svg"
@@ -123,7 +125,7 @@ _FI_SEARCH_SYNONYMS: dict[str, str] = {
     "broilerilasagnette": "lasagnette",
     "sinappikinkkua": "joulukinkku",
     "sinappikinkku": "joulukinkku",
-    "nyhtöpossua": "nyhtöpossu",
+    "nyhtöpossua": "nyhtöpossuburgeri nyhtöpossu",
     "chorizopastavuokaa": "chorizopasta",
     "tomaattimoussakaa": "moussaka",
     "moussakaa": "moussaka",
@@ -155,8 +157,11 @@ _FI_SEARCH_SYNONYMS: dict[str, str] = {
     "mustajuurikeitto": "palsternakkasosekeitto",
     "palsternakkasosekeitto": "palsternakkasosekeitto",
     "porkkanasosekeitto": "porkkanasosekeitto",
+    "porkkana-rakuunasosekeittoa": "porkkanasosekeitto",
     "bataattisosekeitto": "bataattisosekeitto",
     "purjo-perunasosekeitto": "purjo-perunasosekeitto",
+    "sitruunariisiä": "sitruunariisi",
+    "herkkusieni-tofupata": "herkkusieni tofu",
     "porkkanalaatikkoa": "porkkanalaatikko",
     "lanttulaatikkoa": "lanttulaatikko",
     "perunalaatikkoa": "perunalaatikko",
@@ -394,6 +399,11 @@ def _wp_search_site(
             )
             if not img_url or not img_url.startswith("http") or img_url in seen_urls:
                 continue
+            alt_text = (emb.get("alt_text") or "").strip()
+            if _NON_FOOD_SPAM_RE.search(f"{title} {img_url} {alt_text}"):
+                continue
+            if "/uploads/reseptit/" in img_url and not alt_text:
+                continue
 
             if is_veg and _MEAT_WORDS_RE.search(title):
                 continue
@@ -401,6 +411,11 @@ def _wp_search_site(
                 continue
 
             title_low = title.lower()
+            if ("keitto" in dish_low or "sosekeitto" in dish_low) and re.search(r"leipä|sämpylä|piirak|kakku|bruschet", title_low):
+                continue
+            if "riisi" in dish_low and re.search(r"\b(?:gyros|kebab)\b", title_low) and not re.search(r"gyros|kebab", dish_low):
+                continue
+
             matched = _fi_stem_matches(title_low, kws)
             if not matched:
                 continue
@@ -410,14 +425,24 @@ def _wp_search_site(
                 sc += 8.0
             elif query.lower()[:6] in title_low:
                 sc += 3.0
+            if "/uploads/202" in img_url:
+                sc += 2.0
+            elif "/uploads/reseptit/" in img_url:
+                sc -= 2.0
             if not is_veg and re.search(r"\bvegaan\w*", title_low):
                 sc -= 2.0
             if "kik" in title_low and "kik" not in dish_low:
                 sc -= 8.0
-            if re.search(r"piirak|torttu|muffini|kakku", title_low) and not re.search(r"piirak|torttu|muffini|kakku", dish_low):
-                sc -= 4.0
+            if not any(w in dish_low for w in ("kana", "broiler", "chicken")) and re.search(r"\b(?:kana|broiler)\w*", title_low):
+                sc -= 8.0
+            if re.search(r"piirak|torttu|muffini|kakku|bruschet|voileip", title_low) and not re.search(r"piirak|torttu|muffini|kakku|bruschet|leip", dish_low):
+                sc -= 5.0
             if "pasta" in title_low and not re.search(r"pasta|lasagn|nuudel|spaget", dish_low):
                 sc -= 4.0
+            if "salaat" in title_low and not re.search(r"salaat|rosoll", dish_low):
+                sc -= 6.0
+            if "kääryle" in title_low and "kääryle" not in dish_low:
+                sc -= 5.0
 
             seen_urls.add(img_url)
             hits.append((
@@ -482,9 +507,9 @@ def _search_finnish_sites(
         ]
     elif is_veg:
         sites = [
-            ("Viimeistämuruamyöten", "https://viimeistamuruamyoten.com/wp-json/wp/v2/posts"),
             ("Kotiliesi.fi", "https://kotiliesi.fi/wp-json/wp/v2/resepti"),
             ("Martat.fi", "https://www.martat.fi/wp-json/wp/v2/recipe"),
+            ("Viimeistämuruamyöten", "https://viimeistamuruamyoten.com/wp-json/wp/v2/posts"),
         ]
     else:
         sites = [
@@ -707,7 +732,7 @@ def fetch_dish_image(
     """Return a Finnish-website food photo matched using Finnish dish keywords."""
     query = build_food_query(title_en, category=category, is_veg=is_veg, title_fi=title_fi)
     kws = _extract_fi_keywords(title_fi, title_en)
-    key = f"fi2:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{query.lower()}"
+    key = f"fi4:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{query.lower()}"
 
     with _LOCK:
         verified = _load_verified()
