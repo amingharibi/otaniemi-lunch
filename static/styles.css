@@ -327,6 +327,10 @@ tr[id^="rest-"] {
   border-left: 4px solid var(--amber);
 }
 
+.kpi-card.kpi-bc {
+  border-left: 4px solid #7c2d12;
+}
+
 .kpi-label {
   font-size: 0.75rem;
   font-weight: 700;
@@ -619,6 +623,56 @@ tr[id^="rest-"] {
   background: #fffafa;
 }
 
+.dish-card.is-beef {
+  border: 2px solid #7c2d12;
+  background: #fffaf5;
+  box-shadow: 0 4px 14px rgba(124, 45, 18, 0.1);
+}
+
+.dish-card.is-chicken {
+  border: 2px solid #d97706;
+  background: #fffdf2;
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.12);
+}
+
+.dish-card.is-beef-chicken {
+  border: 2px solid #7c2d12;
+  background: #fffaf2;
+  box-shadow: 0 4px 14px rgba(124, 45, 18, 0.12);
+}
+
+.photo-protein-tag {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  font-size: 0.69rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.photo-protein-tag.beef {
+  background: #7c2d12;
+}
+
+.photo-protein-tag.chicken {
+  background: #b45309;
+}
+
+.photo-protein-tag.beef-chicken {
+  background: linear-gradient(135deg, #7c2d12, #b45309);
+}
+
+.rest-bc-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 7px 0 4px;
+}
+
 .dish-img-wrap {
   position: relative;
   width: 100%;
@@ -732,6 +786,16 @@ tr[id^="rest-"] {
 .pill-protein {
   background: #eef2ff;
   color: #3730a3;
+}
+
+.pill-beef {
+  background: #7c2d12;
+  color: #fff;
+}
+
+.pill-chicken {
+  background: #b45309;
+  color: #fff;
 }
 
 .pill-protein.veg {
@@ -907,6 +971,16 @@ tr[id^="rest-"] {
 
 .matrix-dish-list li.pork-li {
   color: var(--pork);
+  font-weight: 700;
+}
+
+.matrix-dish-list li.beef-li {
+  color: #7c2d12;
+  font-weight: 700;
+}
+
+.matrix-dish-list li.chicken-li {
+  color: #b45309;
   font-weight: 700;
 }
 

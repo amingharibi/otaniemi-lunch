@@ -185,7 +185,6 @@ def clean_english_typos(text: str) -> str:
     t = re.sub(r"\bslad\b", "salad", t, flags=re.IGNORECASE)
     t = re.sub(r"\bbeetrootcasserole\b", "beetroot casserole", t, flags=re.IGNORECASE)
     t = re.sub(r"\bpotatotes\b", "potatoes", t, flags=re.IGNORECASE)
-    t = re.sub(r"\bHärkis\b", "Fava bean protein (Harkis)", t, flags=re.IGNORECASE)
     return t
 
 

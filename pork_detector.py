@@ -75,13 +75,17 @@ _PORK_ICON_RE = re.compile(
 
 # Generic minced meat / meatballs without named animal
 _GENERIC_MEAT_RE = re.compile(
-    r"\b(?:meatballs?|lihapull\w*|minced\s+meat|jauheliha\w*)\b",
+    r"\b(?:meatballs?|lihapull\w*|minced\s+meat|jauheliha\w*|turkey|kalkkuna\w*|liver|maksa\w*)\b",
     re.IGNORECASE,
 )
 
 # Protein category patterns for display badges (exclude Finnish kananmuna/kananmunia = egg!)
-_CHICKEN_RE = re.compile(r"\b(?:chicken|kana(?!nmun)\w*|broiler\w*|turkey|kalkkuna\w*)\b", re.IGNORECASE)
-_BEEF_RE = re.compile(r"\b(?:beef|nauta|naudan\w*|liver|maksa\w*)\b", re.IGNORECASE)
+_CHICKEN_RE = re.compile(r"\b(?:chicken|kana(?!nmun)\w*|broiler\w*)\b", re.IGNORECASE)
+_BEEF_RE = re.compile(
+    r"\b(?:beef|nauta|naudan\w*|härkä\w*|härän\w*|veal|vasik\w*|"
+    r"steak|entrec[oô]te|sirloin|brisket)\b",
+    re.IGNORECASE,
+)
 _FISH_RE = re.compile(
     r"\b(?:fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
     r"shrimp|katkarapu\w*|rapu|mussel|simpukka\w*|seafood|smoked\s+salmon|lämminsavulohi\w*)\b",
@@ -174,7 +178,15 @@ def detect_protein_type(
     if "kasvis" in cat_low:
         return "Vegetarian"
 
-    if _FISH_RE.search(text):
+    text_no_sauce = re.sub(r"\bfish\s*sauce\b|\bkalakastike\w*", " ", text, flags=re.IGNORECASE)
+    title_only = f"{title_en} {title_fi}"
+    if _CHICKEN_RE.search(title_only) and _BEEF_RE.search(title_only):
+        return "Chicken & Beef"
+    if _CHICKEN_RE.search(title_only):
+        return "Chicken"
+    if _BEEF_RE.search(title_only):
+        return "Beef"
+    if _FISH_RE.search(text_no_sauce):
         return "Fish / Seafood"
     if _CHICKEN_RE.search(text) and _BEEF_RE.search(text):
         return "Chicken & Beef"

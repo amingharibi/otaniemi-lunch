@@ -130,6 +130,31 @@
     return dish.pork_status === "confirmed" || dish.pork_status === "likely";
   }
 
+  function isBeefDish(dish) {
+    return dish.protein_type === "Beef" || dish.protein_type === "Chicken & Beef";
+  }
+
+  function isChickenDish(dish) {
+    return dish.protein_type === "Chicken" || dish.protein_type === "Chicken & Beef";
+  }
+
+  function mainPriorityRank(dish) {
+    if (dish.protein_type === "Chicken & Beef") return 0;
+    if (dish.protein_type === "Beef") return 1;
+    if (dish.protein_type === "Chicken") return 2;
+    if (dish.protein_type === "Fish / Seafood") return 3;
+    if (dish.protein_type === "Meat (Unspecified)" || dish.protein_type === "Mixed / Other") return 4;
+    if (isPorkTrigger(dish)) return 5;
+    return 6; // Vegan / Vegetarian
+  }
+
+  function restaurantBcScore(rest, day) {
+    const mains = (rest.days?.[day]?.dishes || []).filter((d) => d.is_main_course);
+    const beef = mains.filter(isBeefDish).length;
+    const chicken = mains.filter(isChickenDish).length;
+    return (beef > 0 && chicken > 0 ? 100 : 0) + (beef > 0 || chicken > 0 ? 50 : 0) + beef * 10 + chicken * 8;
+  }
+
   function restaurantHasPork(dayData) {
     return Boolean(dayData?.summary?.has_pork_in_mains);
   }
@@ -149,7 +174,17 @@
 
   function renderDishCard(dish, rest) {
     state.dishIndex.set(dish.id, { dish, rest });
-    const porkClass = isPorkTrigger(dish) ? "is-pork" : "";
+    const hasBeef = isBeefDish(dish);
+    const hasChicken = isChickenDish(dish);
+    const highlightClass = isPorkTrigger(dish)
+      ? "is-pork"
+      : hasBeef && hasChicken
+      ? "is-beef-chicken"
+      : hasBeef
+      ? "is-beef"
+      : hasChicken
+      ? "is-chicken"
+      : "";
     const isVeg = dish.protein_type === "Vegan" || dish.protein_type === "Vegetarian";
 
     const imgHtml = dish.image_url
@@ -161,9 +196,27 @@
       ? `<span class="pill pill-portion">🥩 ${esc(dish.portion_limit)}</span>`
       : "";
 
-    const proteinHtml = !isPorkTrigger(dish)
-      ? `<span class="pill pill-protein ${isVeg ? "veg" : ""}">${esc(dish.protein_type)}</span>`
-      : "";
+    let proteinHtml = "";
+    if (!isPorkTrigger(dish)) {
+      if (hasBeef && hasChicken) {
+        proteinHtml = `<span class="pill pill-beef">🥩 BEEF</span><span class="pill pill-chicken">🍗 CHICKEN</span>`;
+      } else if (hasBeef) {
+        proteinHtml = `<span class="pill pill-beef">🥩 BEEF</span>`;
+      } else if (hasChicken) {
+        proteinHtml = `<span class="pill pill-chicken">🍗 CHICKEN</span>`;
+      } else {
+        proteinHtml = `<span class="pill pill-protein ${isVeg ? "veg" : ""}">${esc(dish.protein_type)}</span>`;
+      }
+    }
+
+    const photoProteinBadge =
+      !isPorkTrigger(dish) && (hasBeef || hasChicken)
+        ? hasBeef && hasChicken
+          ? `<span class="photo-protein-tag beef-chicken">🥩🍗 BEEF &amp; CHICKEN</span>`
+          : hasBeef
+          ? `<span class="photo-protein-tag beef">🥩 BEEF</span>`
+          : `<span class="photo-protein-tag chicken">🍗 CHICKEN</span>`
+        : "";
 
     const dietHtml = (dish.diet_codes || [])
       .slice(0, 4)
@@ -180,10 +233,11 @@
       : "";
 
     return `
-      <article class="dish-card ${porkClass}" data-dish-id="${esc(dish.id)}">
+      <article class="dish-card ${highlightClass}" data-dish-id="${esc(dish.id)}">
         <div class="dish-img-wrap">
           ${imgHtml}
           <span class="category-chip">${esc(dish.category)}</span>
+          ${photoProteinBadge}
           ${srcBadge}
         </div>
         <div class="dish-body">
@@ -241,9 +295,19 @@
 
   function renderRestaurantRow(rest, dayData, isPorkTable) {
     const allDishes = dayData?.dishes || [];
-    const mains = allDishes.filter((d) => d.is_main_course);
+    const mains = allDishes
+      .filter((d) => d.is_main_course)
+      .slice()
+      .sort((a, b) => mainPriorityRank(a) - mainPriorityRank(b));
     const sides = allDishes.filter((d) => !d.is_main_course);
     const summary = dayData?.summary || {};
+
+    const beefCount = mains.filter(isBeefDish).length;
+    const chickenCount = mains.filter(isChickenDish).length;
+    const bcPills = [];
+    if (beefCount > 0) bcPills.push(`<span class="pill pill-beef">🥩 ${beefCount} Beef</span>`);
+    if (chickenCount > 0) bcPills.push(`<span class="pill pill-chicken">🍗 ${chickenCount} Chicken</span>`);
+    const bcPillsHtml = bcPills.length ? `<div class="rest-bc-pills">${bcPills.join("")}</div>` : "";
 
     const priceClass = rest.price_tier === "budget" ? "budget" : "over10";
     const meatSummary = `${summary.meat_fish_main_count || 0} meat/fish + ${summary.veg_main_count || 0} veg main courses`;
@@ -298,6 +362,7 @@
           <div class="rest-meta">🕒 ${esc(rest.hours)} ${statusPill}</div>
           <span class="price-badge ${priceClass}">${esc(priceLabel)}</span>
           <div class="price-detail">${esc(rest.price_summary)}</div>
+          ${bcPillsHtml}
           ${portionNoteHtml}
           ${themeHtml}
           ${porkAlertHtml}
@@ -315,7 +380,12 @@
         <div class="kpi-card">
           <div class="kpi-label">Restaurants Tracked</div>
           <div class="kpi-value">${restaurants.length}</div>
-          <div class="kpi-sub">All Otaniemi menus translated to English</div>
+          <div class="kpi-sub">Official English menus across Otaniemi</div>
+        </div>
+        <div class="kpi-card kpi-bc">
+          <div class="kpi-label">Priority Ordering</div>
+          <div class="kpi-value">🥩 Beef &amp; 🍗 Chicken First</div>
+          <div class="kpi-sub">Highlighted across daily tables &amp; weekly matrix</div>
         </div>
         <div class="kpi-card kpi-budget">
           <div class="kpi-label">Student €3.10 Per Course</div>
@@ -330,12 +400,22 @@
       (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.main_count) || 0),
       0
     );
+    const bcRests = restaurants.filter((r) => restaurantBcScore(r, state.selectedView) > 0);
+    const totalBc = restaurants.reduce((acc, r) => {
+      const mains = (r.days?.[state.selectedView]?.dishes || []).filter((d) => d.is_main_course);
+      return acc + mains.filter((d) => isBeefDish(d) || isChickenDish(d)).length;
+    }, 0);
 
     strip.innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">Selected Day</div>
         <div class="kpi-value">${esc(state.selectedView)}</div>
         <div class="kpi-sub">${totalMains} main courses across ${restaurants.length} restaurants</div>
+      </div>
+      <div class="kpi-card kpi-bc">
+        <div class="kpi-label">Beef &amp; Chicken Mains</div>
+        <div class="kpi-value">${totalBc} Option${totalBc === 1 ? "" : "s"}</div>
+        <div class="kpi-sub">${bcRests.map((r) => esc(r.name.replace("Sodexo ", "").replace("Ravintola ", ""))).join(", ") || "None today"}</div>
       </div>
       <div class="kpi-card kpi-safe">
         <div class="kpi-label">Pork-Free Table</div>
@@ -346,11 +426,6 @@
         <div class="kpi-label">Pork Table</div>
         <div class="kpi-value">${porkList.length} Restaurant${porkList.length === 1 ? "" : "s"}</div>
         <div class="kpi-sub">${porkList.map((r) => esc(r.name.replace("Sodexo ", "").replace("Ravintola ", ""))).join(", ") || "None"}</div>
-      </div>
-      <div class="kpi-card kpi-budget">
-        <div class="kpi-label">Budget Option (€3.10/course)</div>
-        <div class="kpi-value">Tietotekniikantalo</div>
-        <div class="kpi-sub">Meat piece limits shown directly on each main</div>
       </div>
     `;
   }
@@ -368,6 +443,9 @@
         safeRests.push(r);
       }
     }
+
+    safeRests.sort((a, b) => restaurantBcScore(b, day) - restaurantBcScore(a, day));
+    porkRests.sort((a, b) => restaurantBcScore(b, day) - restaurantBcScore(a, day));
 
     document.getElementById("safe-table-title").textContent = `Pork-Free Main Courses — ${day}`;
     document.getElementById("pork-table-title").textContent = `Restaurants Serving Pork in Main Courses — ${day}`;
@@ -408,15 +486,34 @@
         const cells = WEEKDAYS.map((d) => {
           const dayData = r.days?.[d];
           const hasPork = restaurantHasPork(dayData);
-          const mains = (dayData?.dishes || []).filter((x) => x.is_main_course);
+          const mains = (dayData?.dishes || [])
+            .filter((x) => x.is_main_course)
+            .slice()
+            .sort((a, b) => mainPriorityRank(a) - mainPriorityRank(b));
           const badge = hasPork
             ? `<span class="matrix-status pork">Pork in Mains</span>`
             : `<span class="matrix-status safe">Pork-Free Mains</span>`;
           const listHtml = mains
             .map((m) => {
               const pBadge = isPorkTrigger(m) ? " (PORK)" : "";
+              const bcPrefix = !isPorkTrigger(m)
+                ? isBeefDish(m) && isChickenDish(m)
+                  ? "🥩🍗 "
+                  : isBeefDish(m)
+                  ? "🥩 "
+                  : isChickenDish(m)
+                  ? "🍗 "
+                  : ""
+                : "";
+              const liClass = isPorkTrigger(m)
+                ? "pork-li"
+                : isBeefDish(m)
+                ? "beef-li"
+                : isChickenDish(m)
+                ? "chicken-li"
+                : "";
               const limit = m.portion_limit ? ` [${m.portion_limit}]` : "";
-              return `<li class="${isPorkTrigger(m) ? "pork-li" : ""}">${esc(m.title_en)}${esc(limit)}${esc(pBadge)}</li>`;
+              return `<li class="${liClass}">${bcPrefix}${esc(m.title_en)}${esc(limit)}${esc(pBadge)}</li>`;
             })
             .join("");
 

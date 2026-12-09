@@ -92,8 +92,8 @@ def main() -> int:
             for d in dishes:
                 t = d["title_en"].strip()
                 assert t, f"Empty title_en in {r['id']} {day}"
-                # Detect accidental untranslated Finnish characters (excluding culinary loanwords like Glögi / Pyttipannu)
-                cleaned_loan = re.sub(r"\b(?:glögi|pyttipannu)\b", "", t, flags=re.IGNORECASE)
+                # Detect accidental untranslated Finnish characters (excluding culinary loanwords / Finnish brand names used in official EN menus)
+                cleaned_loan = re.sub(r"\b(?:glögi|pyttipannu|härkis)\b", "", t, flags=re.IGNORECASE)
                 if re.search(r"[äöå]", cleaned_loan.lower()):
                     untranslated.append(f"{r['id']} {day}: {t}")
 

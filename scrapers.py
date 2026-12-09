@@ -121,6 +121,8 @@ def _build_day_summary(dishes: list[dict]) -> dict[str, Any]:
         if d.get("protein_type") not in ("Vegan", "Vegetarian")
     )
     veg_mains = len(mains) - meat_fish_mains
+    beef_mains = sum(1 for d in mains if d.get("protein_type") in ("Beef", "Chicken & Beef"))
+    chicken_mains = sum(1 for d in mains if d.get("protein_type") in ("Chicken", "Chicken & Beef"))
 
     return {
         "has_pork_in_mains": len(pork_mains) > 0,
@@ -130,6 +132,8 @@ def _build_day_summary(dishes: list[dict]) -> dict[str, Any]:
         "main_count": len(mains),
         "meat_fish_main_count": meat_fish_mains,
         "veg_main_count": veg_mains,
+        "beef_main_count": beef_mains,
+        "chicken_main_count": chicken_mains,
     }
 
 
@@ -283,11 +287,11 @@ def _scrape_sodexo(
     }
 
 
-def _classify_maukas_line(line_fi: str, main_idx_so_far: int) -> tuple[str, bool]:
-    low = line_fi.lower()
-    if "keitto" in low:
+def _classify_maukas_line(line_text: str, main_idx_so_far: int) -> tuple[str, bool]:
+    low = line_text.lower()
+    if "keitto" in low or re.search(r"\bsoup\b", low):
         return "Soup", False
-    if "salaatti" in low:
+    if "salaatti" in low or re.search(r"\bsalad\b", low):
         return "Salad", False
     if any(
         k in low
@@ -296,17 +300,22 @@ def _classify_maukas_line(line_fi: str, main_idx_so_far: int) -> tuple[str, bool
             "piirakka",
             "mousse",
             "pannukak",
+            "pancake",
             "kakku",
+            "cake",
             "vanukas",
             "kiisseli",
             "jäätelö",
+            "ice cream",
             "sorbet",
             "crumble",
             "jälkiruoka",
+            "dessert",
             "vaahto",
             "pulla",
             "muffin",
             "smoothie",
+            "eton mess",
         )
     ):
         return "Dessert", False
@@ -317,10 +326,62 @@ def _classify_maukas_line(line_fi: str, main_idx_so_far: int) -> tuple[str, bool
     return "Main Course", True
 
 
+def _fetch_maukas_day_blocks(opener: urllib.request.OpenerDirector, url: str, day_map: dict[str, str], week_prefix: str) -> tuple[str, dict[str, list[str]]]:
+    raw_html = opener.open(url, timeout=12).read().decode("utf-8", "ignore")
+    parser = _MaukasContentParser()
+    parser.feed(raw_html)
+
+    day_keys_upper = {k.upper() for k in day_map}
+    menu_paragraphs: list[str] = []
+    for block in parser.blocks:
+        found_days = {re.sub(r"\s+", " ", p).strip().upper() for p in block}
+        if len(found_days & day_keys_upper) >= 2:
+            menu_paragraphs = block
+            break
+
+    if not menu_paragraphs:
+        return "", {d: [] for d in WEEKDAYS}
+
+    timeperiod = ""
+    current_day: str | None = None
+    day_lines: dict[str, list[str]] = {d: [] for d in WEEKDAYS}
+    for p in menu_paragraphs:
+        clean_p = re.sub(r"\s+", " ", p).strip()
+        if not clean_p:
+            continue
+        upper_p = clean_p.upper()
+        if upper_p.startswith(week_prefix):
+            timeperiod = clean_p
+            continue
+        if upper_p in day_map:
+            current_day = day_map[upper_p]
+            continue
+        if current_day:
+            day_lines[current_day].append(clean_p)
+    return timeperiod, day_lines
+
+
+def _strip_maukas_codes(line: str) -> tuple[str, list[str]]:
+    diet_codes: list[str] = []
+    m_trail = _MAUKAS_TRAILING_CODES_RE.search(line)
+    clean_dish = line
+    if m_trail:
+        diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", m_trail.group(0))
+        clean_dish = line[: m_trail.start()].strip(" ,-*")
+    else:
+        m_mid = _MAUKAS_INLINE_CODES_RE.search(line)
+        if m_mid:
+            diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", m_mid.group(0))
+            clean_dish = (line[: m_mid.start()] + " " + line[m_mid.end() :]).strip(" ,-*")
+    clean_dish = re.sub(r"\s*\*\s*$", "", clean_dish).strip()
+    return clean_dish, diet_codes
+
+
 def _scrape_maukas(
     rest_id: str,
     name: str,
     page_url: str,
+    en_page_url: str,
     public_url: str,
     address: str,
     hours: str,
@@ -330,70 +391,49 @@ def _scrape_maukas(
     opener.addheaders = [("User-Agent", "Mozilla/5.0 (OtaniemiLunchBoard/1.0)")]
     bootstrap_url = (
         "https://www.mau-kas.fi/style_set_ext_id-muuttujan%20asettaja.html"
-        "?style_set_ext_id=6&redirect_url=" + urllib.parse.quote(page_url, safe="")
+        "?style_set_ext_id=6&redirect_url=" + urllib.parse.quote(en_page_url, safe="")
     )
     opener.open(bootstrap_url, timeout=12).read()
-    raw_html = opener.open(page_url, timeout=12).read().decode("utf-8", "ignore")
 
-    parser = _MaukasContentParser()
-    parser.feed(raw_html)
+    en_day_map = {d.upper(): d for d in WEEKDAYS}
+    en_period, en_day_lines = _fetch_maukas_day_blocks(opener, en_page_url, en_day_map, "WEEK")
+    fi_period, fi_day_lines = _fetch_maukas_day_blocks(opener, page_url, FI_TO_EN_DAYS, "VIIKKO")
 
-    menu_paragraphs: list[str] = []
-    for block in parser.blocks:
-        joined = " ".join(block).upper()
-        if "MAANANTAI" in joined and "TIISTAI" in joined:
-            menu_paragraphs = block
-            break
+    has_en_menu = any(en_day_lines.values())
+    if not has_en_menu and not any(fi_day_lines.values()):
+        raise RuntimeError(f"Could not find weekly menu block on {en_page_url}")
 
-    if not menu_paragraphs:
-        raise RuntimeError(f"Could not find weekly menu block on {page_url}")
-
-    timeperiod = ""
-    current_day: str | None = None
-    day_lines: dict[str, list[str]] = {d: [] for d in WEEKDAYS}
-
-    for p in menu_paragraphs:
-        clean_p = re.sub(r"\s+", " ", p).strip()
-        if not clean_p:
-            continue
-        upper_p = clean_p.upper()
-        if upper_p.startswith("VIIKKO"):
-            timeperiod = clean_p
-            continue
-        if upper_p in FI_TO_EN_DAYS:
-            current_day = FI_TO_EN_DAYS[upper_p]
-            continue
-        if current_day:
-            day_lines[current_day].append(clean_p)
-
+    timeperiod = en_period or fi_period
     days_map: dict[str, dict[str, Any]] = {}
     for day_name in WEEKDAYS:
+        en_lines = en_day_lines.get(day_name) or []
+        fi_lines = fi_day_lines.get(day_name) or []
+        use_lines = en_lines if en_lines else fi_lines
+        use_official_en = bool(en_lines)
+
         dishes: list[dict[str, Any]] = []
         main_seen = 0
-        for idx, line in enumerate(day_lines[day_name]):
-            # Extract trailing diet/allergen codes cleanly before translating
-            diet_codes: list[str] = []
-            m_trail = _MAUKAS_TRAILING_CODES_RE.search(line)
-            dish_fi = line
-            if m_trail:
-                code_str = m_trail.group(0)
-                diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", code_str)
-                dish_fi = line[: m_trail.start()].strip(" ,-*")
-            else:
-                # Sometimes extra side notes follow codes (e.g., "Feta-tomaattipasta L, VS* luomupapuja")
-                m_mid = _MAUKAS_INLINE_CODES_RE.search(line)
-                if m_mid:
-                    diet_codes = re.findall(r"(?:VEG|Veg|KA|KO|SO|VS|PA|PÄ|SE|VL|G|M|L|K)", m_mid.group(0))
-                    dish_fi = (line[: m_mid.start()] + " " + line[m_mid.end() :]).strip(" ,-*")
-
-            if not dish_fi:
+        for idx, line in enumerate(use_lines):
+            clean_text, diet_codes = _strip_maukas_codes(line)
+            if not clean_text:
                 continue
 
-            cat_en, is_main = _classify_maukas_line(dish_fi, main_seen)
+            if use_official_en:
+                title_en = clean_english_typos(clean_text)
+                if idx < len(fi_lines):
+                    dish_fi, fi_codes = _strip_maukas_codes(fi_lines[idx])
+                    if not diet_codes and fi_codes:
+                        diet_codes = fi_codes
+                else:
+                    dish_fi = ""
+            else:
+                dish_fi = clean_text
+                title_en = clean_english_typos(translate_fi_to_en(clean_text))
+
+            cat_en, is_main = _classify_maukas_line(f"{title_en} {dish_fi}", main_seen)
             if is_main:
                 main_seen += 1
 
-            title_en = clean_english_typos(translate_fi_to_en(dish_fi))
             price_str = "€11.00" if cat_en == "Soup" else ("€12.00" if cat_en == "Salad" else ("€11.50" if cat_en == "Veg Main" else "€13.00 buffet (€11.70 student)"))
 
             analysis = analyze_dish(
@@ -829,14 +869,15 @@ def fetch_all_menus(force_refresh: bool = False, save_verified: bool = False) ->
                 rest_id="nova",
                 name="Ravintola Nova Maukas",
                 page_url="https://www.mau-kas.fi/nova",
-                public_url="https://www.mau-kas.fi/nova",
+                en_page_url="https://www.mau-kas.fi/en/nova",
+                public_url="https://www.mau-kas.fi/en/nova",
                 address="Tietotie 3, 02150 Espoo",
                 hours="Mon–Fri 10:30–14:00",
             ),
             {
                 "id": "nova",
                 "name": "Ravintola Nova Maukas",
-                "url": "https://www.mau-kas.fi/nova",
+                "url": "https://www.mau-kas.fi/en/nova",
                 "address": "Tietotie 3, 02150 Espoo",
                 "hours": "Mon–Fri 10:30–14:00",
                 "price_tier": "over10",
@@ -850,14 +891,15 @@ def fetch_all_menus(force_refresh: bool = False, save_verified: bool = False) ->
                 rest_id="maukas",
                 name="Ravintola Maukas",
                 page_url="https://www.mau-kas.fi/maukas",
-                public_url="https://www.mau-kas.fi/maukas#flowset4961",
+                en_page_url="https://www.mau-kas.fi/en/maukas",
+                public_url="https://www.mau-kas.fi/en/maukas#flowset4961",
                 address="Vuorimiehentie 5, 02150 Espoo",
                 hours="Mon–Fri 10:30–14:00",
             ),
             {
                 "id": "maukas",
                 "name": "Ravintola Maukas",
-                "url": "https://www.mau-kas.fi/maukas#flowset4961",
+                "url": "https://www.mau-kas.fi/en/maukas#flowset4961",
                 "address": "Vuorimiehentie 5, 02150 Espoo",
                 "hours": "Mon–Fri 10:30–14:00",
                 "price_tier": "over10",
