@@ -66,6 +66,16 @@ def run_pork_detector_unit_tests() -> None:
     p4 = analyze_dish("Bean Vegetable Lasagnette", "Lasagnettea", ingredients="", is_portion_limited=True, is_main_course=True)
     assert p4["portion_limit"] == "Self-serve (no piece cap)", f"Unexpected portion: {p4}"
 
+    # High-meat "EXCELLENT CHOICE" stamp checks (solid meat vs saucy/pasta/curry/capped)
+    assert analyze_dish("Beef meatballs with creamy pepper sauce", "Naudanlihapullia", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Home made beef burgers", "Talon naudanlihaburgereita", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Chicken leaf steaks with fries", "Kanan lehtipihvejä", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Kai yang prik thai dum- Roasted chicken and vegetables", "", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Nepalese Butter Chicken basmati rice", "Nepalilainen Butter Chicken", is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Beef Bolognese and Parmesan", "", is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Crispy Breaded Pork Cutlet (1pp.)", "Porsaanleike (1kpl)", is_portion_limited=True, is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Salmon patties", "Lohipyörykät", is_main_course=True)["excellent_meat_choice"] is False
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()

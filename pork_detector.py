@@ -108,6 +108,31 @@ _INGREDIENT_WEIGHT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Generous solid-meat mains (not swimming in curry/pasta/stew/soup)
+_HIGH_MEAT_FORM_RE = re.compile(
+    r"\b(?:"
+    r"meat\s*balls?|meatballs?|lihapull\w*|lihapyöryk\w*|"
+    r"burgers?|hampurilais\w*|"
+    r"meatloaf|meat\s+loaf|lihamureke\w*|"
+    r"minced\s+meat\s+patt\w*|jauhelihapihv\w*|beef\s+patt\w*|"
+    r"chicken\s+leaf\s+steaks?|leaf\s+steaks?|minute\s+steaks?|lehtipihv\w*|"
+    r"chicken\s+kyiv|kievin\s+kana|schnitzel|chicken\s+breast\w*|kanafilee\w*|broilerinfilee\w*|"
+    r"roasted\s+chicken|paahdettua\s+kanaa|grilled\s+chicken|grillattua\s+kanaa|"
+    r"kai\s+yang|whole\s+chicken|chicken\s+thigh\w*|roast\s+beef|paahtopaisti\w*|"
+    r"pork\s+cutlet\w*|porsaanleik\w*|christmas\s+ham|joulukinkku\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+_SAUCY_EXCLUDE_RE = re.compile(
+    r"\b(?:"
+    r"soup|keitto|curry(?!\s+(?:\w+\s+){0,2}dip)|panang|tikka\s+masala|butter\s+chicken|korma|"
+    r"bolognese|pasta|penne|spaghetti|lasagna|lasagnette|casserole|kiusaus|laatikko|"
+    r"stew|pata|käristys|wok|noodles?|pyttipannu|bao\s+buns?|pulled\s+pork|nyhtöpossu|"
+    r"pâté|maksapasteija|orange\s+chicken|creamy\s+orange|cashew\s+chicken"
+    r")\b",
+    re.IGNORECASE,
+)
+
 
 def _strip_carrots(text: str) -> str:
     return _CARROT_RE.sub(" ", text or "")
@@ -314,9 +339,20 @@ def analyze_dish(
         is_main_course=is_main_course,
     )
 
+    combined_dish = f"{title_en} {title_fi}"
+    is_single_piece = portion.get("piece_count") == 1
+    excellent_meat_choice = bool(
+        is_main_course
+        and protein_type not in ("Vegan", "Vegetarian", "Fish / Seafood")
+        and not is_single_piece
+        and _HIGH_MEAT_FORM_RE.search(combined_dish)
+        and not _SAUCY_EXCLUDE_RE.search(combined_dish)
+    )
+
     return {
         "pork_status": pork_status,
         "pork_reasons": pork_reasons,
         "protein_type": protein_type,
+        "excellent_meat_choice": excellent_meat_choice,
         **portion,
     }

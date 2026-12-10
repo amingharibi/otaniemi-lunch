@@ -143,20 +143,22 @@
   }
 
   function mainPriorityRank(dish) {
-    if (dish.protein_type === "Chicken & Beef") return 0;
-    if (dish.protein_type === "Beef") return 1;
-    if (dish.protein_type === "Chicken") return 2;
-    if (dish.protein_type === "Fish / Seafood") return 3;
-    if (dish.protein_type === "Meat (Unspecified)" || dish.protein_type === "Mixed / Other") return 4;
-    if (isPorkTrigger(dish)) return 5;
-    return 6; // Vegan / Vegetarian
+    let base = 6;
+    if (dish.protein_type === "Chicken & Beef") base = 0;
+    else if (dish.protein_type === "Beef") base = 1;
+    else if (dish.protein_type === "Chicken") base = 2;
+    else if (dish.protein_type === "Fish / Seafood") base = 3;
+    else if (dish.protein_type === "Meat (Unspecified)" || dish.protein_type === "Mixed / Other") base = 4;
+    else if (isPorkTrigger(dish)) base = 5;
+    return dish.excellent_meat_choice ? base - 0.5 : base;
   }
 
   function restaurantBcScore(rest, day) {
     const mains = (rest.days?.[day]?.dishes || []).filter((d) => d.is_main_course);
     const beef = mains.filter(isBeefDish).length;
     const chicken = mains.filter(isChickenDish).length;
-    return (beef > 0 && chicken > 0 ? 100 : 0) + (beef > 0 || chicken > 0 ? 50 : 0) + beef * 10 + chicken * 8;
+    const excellent = mains.filter((d) => d.excellent_meat_choice).length;
+    return (beef > 0 && chicken > 0 ? 100 : 0) + (beef > 0 || chicken > 0 ? 50 : 0) + beef * 10 + chicken * 8 + excellent * 15;
   }
 
   function restaurantHasPork(dayData) {
@@ -236,8 +238,13 @@
       ? `<span class="img-source-tag">${esc(dish.image_source)}</span>`
       : "";
 
+    const excellentClass = dish.excellent_meat_choice ? "is-excellent" : "";
+    const excellentStampHtml = dish.excellent_meat_choice
+      ? `<div class="excellent-stamp-wrap"><span class="excellent-stamp">✓ EXCELLENT CHOICE</span></div>`
+      : "";
+
     return `
-      <article class="dish-card ${highlightClass}" data-dish-id="${esc(dish.id)}">
+      <article class="dish-card ${highlightClass} ${excellentClass}" data-dish-id="${esc(dish.id)}">
         <div class="dish-img-wrap">
           ${imgHtml}
           <span class="category-chip">${esc(dish.category)}</span>
@@ -245,6 +252,7 @@
           ${srcBadge}
         </div>
         <div class="dish-body">
+          ${excellentStampHtml}
           <div class="dish-title-en">${esc(dish.title_en)}</div>
           ${dish.title_fi ? `<div class="dish-title-fi">${esc(dish.title_fi)}</div>` : ""}
           <div class="badge-row">
@@ -327,6 +335,14 @@
     if (chickenCount > 0) bcPills.push(`<span class="pill pill-chicken">🍗 ${chickenCount} Chicken</span>`);
     const bcPillsHtml = bcPills.length ? `<div class="rest-bc-pills">${bcPills.join("")}</div>` : "";
 
+    const excellentDishes = mains.filter((d) => d.excellent_meat_choice);
+    const excellentBoxHtml = excellentDishes.length
+      ? `<div class="rest-excellent-box">
+           <span class="excellent-stamp sm">✓ EXCELLENT CHOICE</span>
+           <div class="rest-excellent-sub">${excellentDishes.map((d) => esc(d.title_en)).join(" · ")}</div>
+         </div>`
+      : "";
+
     const priceClass = rest.price_tier === "budget" ? "budget" : "over10";
     const meatSummary = `${summary.meat_fish_main_count || 0} meat/fish + ${summary.veg_main_count || 0} veg main courses`;
 
@@ -380,6 +396,7 @@
           <div class="rest-meta">🕒 ${esc(rest.hours)} ${statusPill}</div>
           <span class="price-badge ${priceClass}">${esc(priceLabel)}</span>
           <div class="price-detail">${esc(rest.price_summary)}</div>
+          ${excellentBoxHtml}
           ${bcPillsHtml}
           ${portionNoteHtml}
           ${themeHtml}
@@ -467,7 +484,8 @@
                 ? "chicken-li"
                 : "";
               const limit = m.portion_limit ? ` [${m.portion_limit}]` : "";
-              return `<li class="${liClass}">${bcPrefix}${esc(m.title_en)}${esc(limit)}${esc(pBadge)}</li>`;
+              const exBadge = m.excellent_meat_choice ? ` <span class="matrix-excellent-tag">EXCELLENT CHOICE</span>` : "";
+              return `<li class="${liClass}">${bcPrefix}${esc(m.title_en)}${esc(limit)}${esc(pBadge)}${exBadge}</li>`;
             })
             .join("");
 
