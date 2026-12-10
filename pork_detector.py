@@ -119,16 +119,22 @@ _HIGH_MEAT_FORM_RE = re.compile(
     r"chicken\s+kyiv|kievin\s+kana|schnitzel|chicken\s+breast\w*|kanafilee\w*|broilerinfilee\w*|"
     r"roasted\s+chicken|paahdettua\s+kanaa|grilled\s+chicken|grillattua\s+kanaa|"
     r"kai\s+yang|whole\s+chicken|chicken\s+thigh\w*|roast\s+beef|paahtopaisti\w*|"
-    r"pork\s+cutlet\w*|porsaanleik\w*|christmas\s+ham|joulukinkku\w*"
+    r"pork\s+cutlet\w*|porsaanleik\w*|christmas\s+ham|joulukinkku\w*|"
+    r"salmon\s+patt\w*|lohipyöryk\w*|herring\s+patt\w*|silakkapihv\w*|"
+    r"white\s+fish|fried\s+(?:white\s+)?fish|rainbow\s+trout|kirjoloh\w*|uunikirjoloh\w*|"
+    r"orange\s+salmon|(?:oven|baked|grilled|roasted)\s+(?:salmon|trout|fish)|uuniloh\w*|loimuloh\w*|"
+    r"vendace|muik\w*"
     r")\b",
     re.IGNORECASE,
 )
 _SAUCY_EXCLUDE_RE = re.compile(
     r"\b(?:"
-    r"soup|keitto|curry(?!\s+(?:\w+\s+){0,2}dip)|panang|tikka\s+masala|butter\s+chicken|korma|"
+    r"soup|keitto|curry(?!\s*(?:[-\w]+\s*){0,4}dipp?)|panang|tikka\s+masala|butter\s+chicken|korma|"
     r"bolognese|pasta|penne|spaghetti|lasagna|lasagnette|casserole|kiusaus|laatikko|"
     r"stew|pata|käristys|wok|noodles?|pyttipannu|bao\s+buns?|pulled\s+pork|nyhtöpossu|"
-    r"pâté|maksapasteija|orange\s+chicken|creamy\s+orange|cashew\s+chicken"
+    r"pâté|maksapasteija|orange\s+chicken|creamy\s+orange|cashew\s+chicken|"
+    r"salad|salaat\w*|gravlax|graavi\w*|cold-smoked|kylmäsavu\w*|herring\s+with|"
+    r"bouillabaisse|bruschet\w*|cookies?|gingerbread|mulled|pastries|kahvi|glögi|cheese\s+selection"
     r")\b",
     re.IGNORECASE,
 )
@@ -343,7 +349,7 @@ def analyze_dish(
     is_single_piece = portion.get("piece_count") == 1
     excellent_meat_choice = bool(
         is_main_course
-        and protein_type not in ("Vegan", "Vegetarian", "Fish / Seafood")
+        and protein_type not in ("Vegan", "Vegetarian")
         and not is_single_piece
         and _HIGH_MEAT_FORM_RE.search(combined_dish)
         and not _SAUCY_EXCLUDE_RE.search(combined_dish)
@@ -356,3 +362,47 @@ def analyze_dish(
         "excellent_meat_choice": excellent_meat_choice,
         **portion,
     }
+
+
+def _fallback_meat_score(dish: dict[str, Any]) -> int:
+    score = 0
+    ptype = dish.get("protein_type") or ""
+    if ptype in ("Beef", "Chicken", "Chicken & Beef"):
+        score += 35
+    elif ptype == "Fish / Seafood":
+        score += 30
+    elif ptype not in ("Vegan", "Vegetarian"):
+        score += 10
+
+    if dish.get("pork_status") == "none":
+        score += 20
+
+    text = f"{dish.get('title_en') or ''} {dish.get('title_fi') or ''}"
+    if not _SAUCY_EXCLUDE_RE.search(text):
+        score += 15
+    if re.search(r"\b(?:pasta|penne|lasagn\w*|bolognese|soup|keitto|casserole|kiusaus|laatikko|bouillabaisse|salad|glögi|cookies?|pastries)\b", text, re.I):
+        score -= 25
+    if dish.get("piece_count") == 1:
+        score -= 15
+    return score
+
+
+def ensure_daily_excellent_choice(restaurants: list[dict[str, Any]], weekdays: list[str]) -> None:
+    """Guarantee at least one best available EXCELLENT CHOICE per weekday if none matched strictly."""
+    for day in weekdays:
+        candidates: list[dict[str, Any]] = []
+        has_excellent = False
+        for r in restaurants:
+            day_data = (r.get("days") or {}).get(day) or {}
+            for d in day_data.get("dishes") or []:
+                if not d.get("is_main_course"):
+                    continue
+                if d.get("excellent_meat_choice"):
+                    has_excellent = True
+                if d.get("protein_type") not in ("Vegan", "Vegetarian"):
+                    candidates.append(d)
+
+        if not has_excellent and candidates:
+            best = max(candidates, key=_fallback_meat_score)
+            best["excellent_meat_choice"] = True
+            best["excellent_fallback"] = True

@@ -9,7 +9,7 @@ import urllib.request
 from datetime import datetime
 
 from image_fetcher import audit_dishes_images
-from pork_detector import analyze_dish
+from pork_detector import analyze_dish, ensure_daily_excellent_choice
 from scrapers import WEEKDAYS, fetch_all_menus
 from translator import export_verified_translations
 
@@ -74,7 +74,20 @@ def run_pork_detector_unit_tests() -> None:
     assert analyze_dish("Nepalese Butter Chicken basmati rice", "Nepalilainen Butter Chicken", is_main_course=True)["excellent_meat_choice"] is False
     assert analyze_dish("Beef Bolognese and Parmesan", "", is_main_course=True)["excellent_meat_choice"] is False
     assert analyze_dish("Crispy Breaded Pork Cutlet (1pp.)", "Porsaanleike (1kpl)", is_portion_limited=True, is_main_course=True)["excellent_meat_choice"] is False
-    assert analyze_dish("Salmon patties", "Lohipyörykät", is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Crispy Chicken Kyiv with herb butter curry and pineapple dip rice", "", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Salmon patties", "Lohipyörykät", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Deep fried white fish with remoulade sauce", "", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Oven baked rainbow trout with dill-lemon pesto", "", is_main_course=True)["excellent_meat_choice"] is True
+    assert analyze_dish("Creamy salmon soup", "Lohikeittoa", is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Fish in rich coconut red curry sauce", "", is_main_course=True)["excellent_meat_choice"] is False
+    assert analyze_dish("Cold-smoked salmon and potato salad", "", is_main_course=True)["excellent_meat_choice"] is False
+
+    # Fallback check: when a day has only saucy/pasta mains, pick the best chicken/beef/fish dish
+    d_pasta = {"is_main_course": True, **analyze_dish("Bacon Pasta Sauce with Penne", "", is_main_course=True), "title_en": "Bacon Pasta Sauce with Penne", "title_fi": ""}
+    d_chick = {"is_main_course": True, **analyze_dish("Igor's chicken", "Igorin kanaa", is_main_course=True), "title_en": "Igor's chicken", "title_fi": "Igorin kanaa"}
+    fake_rests = [{"days": {"Monday": {"dishes": [d_pasta, d_chick]}}}]
+    ensure_daily_excellent_choice(fake_rests, ["Monday"])
+    assert d_chick["excellent_meat_choice"] is True and d_pasta["excellent_meat_choice"] is False
 
 
 def main() -> int:
@@ -118,6 +131,11 @@ def main() -> int:
         if d["is_main_course"]
     ]
     assert tieto_mains and all(d.get("portion_limit") for d in tieto_mains), "Missing portion_limit on Tietotekniikantalo main"
+
+    # Verify every weekday has at least one EXCELLENT CHOICE stamp
+    for day in WEEKDAYS:
+        ex_day = [d for r in restaurants for d in r["days"][day]["dishes"] if d.get("excellent_meat_choice")]
+        assert ex_day, f"Expected at least 1 excellent_meat_choice on {day}"
 
     # Verify Ravintola Arvo excludes €14.90 Grill menu items
     arvo_grills = [

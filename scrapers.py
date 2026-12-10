@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 from image_fetcher import deduplicate_day_images, enrich_dishes_with_images
-from pork_detector import analyze_dish
+from pork_detector import analyze_dish, ensure_daily_excellent_choice
 from translator import clean_english_typos, translate_fi_to_en
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
@@ -949,6 +949,7 @@ def fetch_all_menus(force_refresh: bool = False, save_verified: bool = False) ->
 
     enrich_dishes_with_images(all_dishes, max_workers=6, save_verified=save_verified)
     deduplicate_day_images(restaurants)
+    ensure_daily_excellent_choice(restaurants, WEEKDAYS)
 
     # Pick representative week period label
     periods = [r["timeperiod"] for r in restaurants if r.get("timeperiod")]
