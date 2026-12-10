@@ -184,6 +184,8 @@
     const hasChicken = isChickenDish(dish);
     const highlightClass = isPorkTrigger(dish)
       ? "is-pork"
+      : dish.unclear_beef
+      ? "is-unclear-beef"
       : hasBeef && hasChicken
       ? "is-beef-chicken"
       : hasBeef
@@ -210,13 +212,16 @@
         proteinHtml = `<span class="pill pill-beef">🥩 BEEF</span>`;
       } else if (hasChicken) {
         proteinHtml = `<span class="pill pill-chicken">🍗 CHICKEN</span>`;
+      } else if (dish.unclear_beef) {
+        proteinHtml = `<span class="pill pill-unclear-q">? Beef unclear</span>`;
       } else {
         proteinHtml = `<span class="pill pill-protein ${isVeg ? "veg" : ""}">${esc(dish.protein_type)}</span>`;
       }
     }
 
-    const photoProteinBadge =
-      !isPorkTrigger(dish) && (hasBeef || hasChicken)
+    const photoProteinBadge = dish.unclear_beef && !isPorkTrigger(dish)
+      ? `<span class="photo-question-tag" title="Meat animal not clearly specified (unknown if beef)">?</span>`
+      : !isPorkTrigger(dish) && (hasBeef || hasChicken)
         ? hasBeef && hasChicken
           ? `<span class="photo-protein-tag beef-chicken">🥩🍗 BEEF &amp; CHICKEN</span>`
           : hasBeef
@@ -343,6 +348,11 @@
          </div>`
       : "";
 
+    const unclearDishes = mains.filter((d) => d.unclear_beef);
+    const unclearBoxHtml = unclearDishes.length
+      ? `<div class="rest-unclear-box"><span class="rest-unclear-q">?</span><span>Meat type unclear (not stated if beef)</span></div>`
+      : "";
+
     const priceClass = rest.price_tier === "budget" ? "budget" : "over10";
     const meatSummary = `${summary.meat_fish_main_count || 0} meat/fish + ${summary.veg_main_count || 0} veg main courses`;
 
@@ -397,6 +407,7 @@
           <span class="price-badge ${priceClass}">${esc(priceLabel)}</span>
           <div class="price-detail">${esc(rest.price_summary)}</div>
           ${excellentBoxHtml}
+          ${unclearBoxHtml}
           ${bcPillsHtml}
           ${portionNoteHtml}
           ${themeHtml}

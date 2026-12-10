@@ -431,7 +431,7 @@ def _wp_search_site(
             title_low = title.lower()
             if re.search(r"\b(?:chai|tee|teetä|cashewkerma|mausteseos|cookbook)\b", title_low) and not re.search(r"\b(?:chai|tea|tee|drink|glögi)\b", dish_low):
                 continue
-            if re.search(r"\bsardiin\w*|\blevite\b|\btofulevite\b", title_low):
+            if re.search(r"\bsardiin\w*|\blevite\b|\btofulevite\b|\bpikkeli\w*", title_low):
                 continue
             if re.search(r"\b(?:joulutorttu|joulutortut)\b", title_low) and not re.search(r"torttu|pastry|pastries|pipar", dish_low):
                 continue
@@ -453,8 +453,10 @@ def _wp_search_site(
                 sc += 2.0
             elif "/uploads/reseptit/" in img_url:
                 sc -= 2.0
-            if not is_veg and re.search(r"\bvegaan\w*", title_low):
-                sc -= 2.0
+            if not is_veg and re.search(r"\b(?:tofu\w*|vegaan\w*|kasvis\w*|kauraa?\b|härkis\w*|nyhtökaur\w*)\b", title_low):
+                sc -= 10.0
+            if any(w in dish_low for w in ("beef", "nauta", "chicken", "kana", "broiler")) and re.search(r"parsakaali\s+uunissa|uunikasvikset|uunijuurekset", title_low):
+                sc -= 12.0
             if "kik" in title_low and "kik" not in dish_low:
                 sc -= 8.0
             if not any(w in dish_low for w in ("kana", "broiler", "chicken")) and re.search(r"\b(?:kana|broiler|chicken|turkey|kalkkuna)\w*", title_low):
@@ -527,7 +529,11 @@ def _extract_en_queries(title_en: str) -> list[str]:
     core = re.split(r"\b(?:with|&|in\s+creamy|in\s+traditional|in\s+rich|in\s+spicy)\b|,", clean, maxsplit=1, flags=re.IGNORECASE)[0]
     core_low = core.lower()
     if "white fish" in core_low or "fried fish" in core_low:
-        return ["crispy fried fish", "fish fillets"]
+        return ["crispy fried fish", "fish and chips"]
+    if "vegetable wok" in core_low or "soy vegetable wok" in core_low:
+        return ["vegetable stir fry", "tofu stir fry"]
+    if "christmas lunch" in core_low:
+        return ["roast ham", "christmas dinner"]
     if "beef minced meat balls" in core_low or "meat balls" in core_low:
         return ["greek meatballs", "meatballs"]
     if "mushroom and tofu" in core_low:
@@ -559,20 +565,31 @@ def _search_en_culinary_sites(
     dish_low = (title_en or "").lower()
     cat_low = (category or "").lower()
     is_asian = any(w in dish_low for w in ("teriyaki", "wok", "soy", "sesame", "bao", "cashew", "broccoli", "curry", "tikka", "butter chicken", "kai yang", "thai"))
+    is_fish_en = any(w in dish_low for w in ("fish", "salmon", "cod", "trout", "herring", "vendace"))
     if is_veg:
         sites = [
             ("MinimalistBaker", "https://minimalistbaker.com/wp-json/wp/v2/posts"),
             ("WoksOfLife", "https://thewoksoflife.com/wp-json/wp/v2/posts"),
             ("RecipeTinEats", "https://www.recipetineats.com/wp-json/wp/v2/posts"),
         ]
+    elif is_fish_en:
+        sites = [
+            ("OnceUponAChef", "https://www.onceuponachef.com/wp-json/wp/v2/posts"),
+            ("RecipeTinEats", "https://www.recipetineats.com/wp-json/wp/v2/posts"),
+            ("SpendWithPennies", "https://www.spendwithpennies.com/wp-json/wp/v2/posts"),
+        ]
     elif is_asian:
         sites = [
             ("RecipeTinEats", "https://www.recipetineats.com/wp-json/wp/v2/posts"),
             ("WoksOfLife", "https://thewoksoflife.com/wp-json/wp/v2/posts"),
+            ("CafeDelites", "https://cafedelites.com/wp-json/wp/v2/posts"),
         ]
     else:
         sites = [
             ("RecipeTinEats", "https://www.recipetineats.com/wp-json/wp/v2/posts"),
+            ("OnceUponAChef", "https://www.onceuponachef.com/wp-json/wp/v2/posts"),
+            ("SpendWithPennies", "https://www.spendwithpennies.com/wp-json/wp/v2/posts"),
+            ("NatashasKitchen", "https://natashaskitchen.com/wp-json/wp/v2/posts"),
             ("Skinnytaste", "https://www.skinnytaste.com/wp-json/wp/v2/posts"),
         ]
 
@@ -846,7 +863,7 @@ def fetch_dish_image(
     """Return an AI-verified culinary food photo from Finnish & international recipe sites."""
     query = build_food_query(title_en, category=category, is_veg=is_veg, title_fi=title_fi)
     kws = _extract_fi_keywords(title_fi, title_en)
-    key = f"ai1:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{(protein_type or '').lower()}:{query.lower()}"
+    key = f"sig2:{'veg:' if is_veg else ''}{'pork:' if is_pork else ''}{(protein_type or '').lower()}:{query.lower()}"
 
     with _LOCK:
         verified = _load_verified()
@@ -867,16 +884,19 @@ def fetch_dish_image(
                 seen_urls.add(u)
                 pool_cands.append(item)
 
-    # 1. Finnish recipe sites (&orderby=relevance)
+    # 1 & 2. Fetch Finnish + international culinary candidates and interleave them cleanly
     fi_res = _search_finnish_sites(title_fi, title_en, category, is_veg=is_veg, is_pork=is_pork)
-    if fi_res:
-        _add_cands(fi_res.get("candidates") or [fi_res])
-
-    # 2. International culinary recipe sites (&orderby=relevance) for global dishes or AI comparison
-    top_fi_score = max((c.get("_text_score", 0.0) for c in pool_cands), default=0.0)
-    if use_ai or len(pool_cands) < 3 or top_fi_score < 12.0:
-        en_cands = _search_en_culinary_sites(title_en, category, is_veg=is_veg, is_pork=is_pork)
-        _add_cands(en_cands)
+    fi_cands = (fi_res.get("candidates") or [fi_res]) if fi_res else []
+    en_cands = _search_en_culinary_sites(title_en, category, is_veg=is_veg, is_pork=is_pork)
+    interleaved: list[dict] = []
+    for idx in range(max(len(fi_cands), len(en_cands))):
+        if idx < len(en_cands) and (is_asian_or_en := any(w in (title_en or "").lower() for w in ("beef and broccoli", "cashew", "teriyaki", "white fish", "fried fish", "cauliflower", "orange chicken", "butter chicken", "tikka masala", "christmas"))):
+            interleaved.append(en_cands[idx])
+        if idx < len(fi_cands):
+            interleaved.append(fi_cands[idx])
+        if idx < len(en_cands) and not is_asian_or_en:
+            interleaved.append(en_cands[idx])
+    _add_cands(interleaved)
 
     # 3. Secondary Finnish Bing fallback if recipe APIs yielded < 2 candidates
     if len(pool_cands) < 2:

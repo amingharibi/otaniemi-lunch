@@ -530,6 +530,65 @@ a:hover {
   box-shadow: 0 4px 14px rgba(124, 45, 18, 0.12);
 }
 
+.dish-card.is-unclear-beef {
+  border: 2.5px dashed #d97706;
+  background: #fffbeb;
+}
+
+.photo-question-tag {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #111827;
+  border: 3px solid #ffffff;
+  font-size: 1.6rem;
+  font-weight: 900;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.pill-unclear-q {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1.5px solid #f59e0b;
+  font-weight: 900;
+}
+
+.rest-unclear-box {
+  margin: 6px 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1.5px dashed #f59e0b;
+  color: #92400e;
+  font-size: 0.77rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rest-unclear-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #111827;
+  font-size: 1.05rem;
+  font-weight: 900;
+}
+
 .dish-card.is-excellent {
   box-shadow: 0 6px 18px rgba(21, 128, 61, 0.16);
 }

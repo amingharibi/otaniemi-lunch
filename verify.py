@@ -89,6 +89,12 @@ def run_pork_detector_unit_tests() -> None:
     ensure_daily_excellent_choice(fake_rests, ["Monday"])
     assert d_chick["excellent_meat_choice"] is True and d_pasta["excellent_meat_choice"] is False
 
+    # Unclear beef ("?") checks
+    assert analyze_dish("Factory meatballs in traditional brown gravy", "", is_main_course=True)["unclear_beef"] is True
+    assert analyze_dish("Beef meatballs with creamy pepper sauce", "Naudanlihapullia", is_main_course=True)["unclear_beef"] is False
+    assert analyze_dish("Sliced turkey liver pâté", "Kalkkunaleikkele Maksapasteija", is_main_course=True)["unclear_beef"] is False
+    assert analyze_dish("Vegetarian burgers with Beyond meat patties", "Kasvisburgereita Beyond meat -pihvillä", raw_category="Veg Main", is_main_course=True)["unclear_beef"] is False
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()

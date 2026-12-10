@@ -75,7 +75,7 @@ _PORK_ICON_RE = re.compile(
 
 # Generic minced meat / meatballs without named animal
 _GENERIC_MEAT_RE = re.compile(
-    r"\b(?:meatballs?|lihapull\w*|minced\s+meat|jauheliha\w*|turkey|kalkkuna\w*|liver|maksa\w*)\b",
+    r"\b(?:meat\s*balls?|meatballs?|lihapull\w*|minced\s+meat|jauheliha\w*|meatloaf|lihamureke\w*|meat\s+patt\w*|turkey|kalkkuna\w*|liver|maksa\w*)\b",
     re.IGNORECASE,
 )
 
@@ -88,6 +88,8 @@ _BEEF_RE = re.compile(
 )
 _FISH_RE = re.compile(
     r"\b(?:fish|kala\w*|salmon|lohi\w*|lohta|cod|turska\w*|tuna|tonnikala\w*|"
+    r"trout|rainbow\s+trout|kirjoloh\w*|herring|silak\w*|sill\w*|vendace|muik\w*|"
+    r"gravlax|graavi\w*|bouillabaisse|"
     r"shrimp|katkarapu\w*|rapu|mussel|simpukka\w*|seafood|smoked\s+salmon|lämminsavulohi\w*)\b",
     re.IGNORECASE,
 )
@@ -225,13 +227,12 @@ def detect_protein_type(
         return "Chicken"
     if _BEEF_RE.search(text):
         return "Beef"
-    if _GENERIC_MEAT_RE.search(text):
-        return "Meat (Unspecified)"
-
     if "veg" in codes or "vegaani" in cat_low or _VEGAN_RE.search(title_en + " " + title_fi):
         return "Vegan"
     if "kasvis" in cat_low or "veg" in cat_low or "k" in codes or _PLANT_ONLY_RE.search(title_en + " " + title_fi):
         return "Vegetarian"
+    if _GENERIC_MEAT_RE.search(text):
+        return "Meat (Unspecified)"
     return "Mixed / Other"
 
 
@@ -354,12 +355,24 @@ def analyze_dish(
         and _HIGH_MEAT_FORM_RE.search(combined_dish)
         and not _SAUCY_EXCLUDE_RE.search(combined_dish)
     )
+    unclear_beef = bool(
+        is_main_course
+        and (
+            pork_status == "verify_meat"
+            or (
+                protein_type == "Meat (Unspecified)"
+                and pork_status == "none"
+                and not re.search(r"\b(?:turkey|kalkkuna\w*|venison|deer|hirvi\w*|poro\w*|reindeer|lamb|karitsa\w*)\b", combined_dish, re.IGNORECASE)
+            )
+        )
+    )
 
     return {
         "pork_status": pork_status,
         "pork_reasons": pork_reasons,
         "protein_type": protein_type,
         "excellent_meat_choice": excellent_meat_choice,
+        "unclear_beef": unclear_beef,
         **portion,
     }
 
