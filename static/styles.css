@@ -56,7 +56,7 @@ a:hover {
 .site-header {
   background: linear-gradient(135deg, #17352b 0%, #0f4c5c 100%);
   color: #fff;
-  padding: 18px 0 16px;
+  padding: 14px 0 12px;
   border-bottom: 3px solid #d97706;
 }
 
@@ -145,8 +145,8 @@ a:hover {
 
 /* Main */
 .main-content {
-  padding-top: 20px;
-  padding-bottom: 44px;
+  padding-top: 16px;
+  padding-bottom: 40px;
 }
 
 /* Controls */
@@ -156,67 +156,7 @@ a:hover {
   border-radius: var(--radius);
   padding: 10px 14px;
   box-shadow: 0 2px 10px rgba(31, 41, 55, 0.04);
-  margin-bottom: 14px;
-}
-
-.quick-jumps {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 9px;
-  padding-top: 9px;
-  border-top: 1px solid var(--border);
-}
-
-.jump-label {
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.jump-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--text);
-  transition: transform 0.12s ease, opacity 0.12s ease;
-}
-
-.jump-chip:hover {
-  text-decoration: none;
-  transform: translateY(-1px);
-}
-
-.jump-chip.safe {
-  background: var(--safe-soft);
-  color: var(--safe);
-  border-color: var(--safe-border);
-}
-
-.jump-chip.pork {
-  background: var(--pork-soft);
-  color: var(--pork);
-  border-color: var(--pork-border);
-}
-
-.jump-chip.budget {
-  background: var(--amber-soft);
-  color: #92400e;
-  border-color: var(--amber-border);
-}
-
-.table-section,
-tr[id^="rest-"] {
-  scroll-margin-top: 120px;
+  margin-bottom: 16px;
 }
 
 .hours-status-pill {
@@ -297,57 +237,6 @@ tr[id^="rest-"] {
   background: #312e81;
   border-color: #312e81;
   color: #fff;
-}
-
-/* Summary Strip */
-.summary-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.kpi-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
-}
-
-.kpi-card.kpi-safe {
-  border-left: 4px solid var(--safe);
-}
-
-.kpi-card.kpi-pork {
-  border-left: 4px solid var(--pork);
-}
-
-.kpi-card.kpi-budget {
-  border-left: 4px solid var(--amber);
-}
-
-.kpi-card.kpi-bc {
-  border-left: 4px solid #7c2d12;
-}
-
-.kpi-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.kpi-value {
-  font-size: 1.35rem;
-  font-weight: 800;
-  margin-top: 2px;
-}
-
-.kpi-sub {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-top: 2px;
 }
 
 /* Loading & Error */

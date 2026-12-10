@@ -391,67 +391,6 @@
     `;
   }
 
-  function renderSummaryStrip(restaurants, safeList, porkList) {
-    const strip = document.getElementById("summary-strip");
-    if (state.selectedView === "WEEKLY") {
-      strip.innerHTML = `
-        <div class="kpi-card">
-          <div class="kpi-label">Restaurants Tracked</div>
-          <div class="kpi-value">${restaurants.length}</div>
-          <div class="kpi-sub">Official English menus across Otaniemi</div>
-        </div>
-        <div class="kpi-card kpi-bc">
-          <div class="kpi-label">Priority Ordering</div>
-          <div class="kpi-value">🥩 Beef &amp; 🍗 Chicken First</div>
-          <div class="kpi-sub">Highlighted across daily tables &amp; weekly matrix</div>
-        </div>
-        <div class="kpi-card kpi-budget">
-          <div class="kpi-label">Student €3.10 Per Course</div>
-          <div class="kpi-value">Sodexo Tietotekniikantalo</div>
-          <div class="kpi-sub">Shows exact meat piece / fillet caps per dish</div>
-        </div>
-      `;
-      return;
-    }
-
-    const meatFishMains = restaurants.reduce(
-      (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.meat_fish_main_count) || 0),
-      0
-    );
-    const vegMains = restaurants.reduce(
-      (acc, r) => acc + ((r.days?.[state.selectedView]?.summary?.veg_main_count) || 0),
-      0
-    );
-    const bcRests = restaurants.filter((r) => restaurantBcScore(r, state.selectedView) > 0);
-    const totalBc = restaurants.reduce((acc, r) => {
-      const mains = (r.days?.[state.selectedView]?.dishes || []).filter((d) => d.is_main_course);
-      return acc + mains.filter((d) => isBeefDish(d) || isChickenDish(d)).length;
-    }, 0);
-
-    strip.innerHTML = `
-      <div class="kpi-card">
-        <div class="kpi-label">Selected Day</div>
-        <div class="kpi-value">${esc(state.selectedView)}</div>
-        <div class="kpi-sub">${meatFishMains} meat/fish mains · ${vegMains} veg options on side</div>
-      </div>
-      <div class="kpi-card kpi-bc">
-        <div class="kpi-label">Beef &amp; Chicken Mains</div>
-        <div class="kpi-value">${totalBc} Option${totalBc === 1 ? "" : "s"}</div>
-        <div class="kpi-sub">${bcRests.map((r) => esc(r.name.replace("Sodexo ", "").replace("Ravintola ", ""))).join(", ") || "None today"}</div>
-      </div>
-      <div class="kpi-card kpi-safe">
-        <div class="kpi-label">Pork-Free Table</div>
-        <div class="kpi-value">${safeList.length} Restaurant${safeList.length === 1 ? "" : "s"}</div>
-        <div class="kpi-sub">${safeList.map((r) => esc(r.name.replace("Sodexo ", "").replace("Ravintola ", ""))).join(", ") || "None"}</div>
-      </div>
-      <div class="kpi-card kpi-pork">
-        <div class="kpi-label">Pork Table</div>
-        <div class="kpi-value">${porkList.length} Restaurant${porkList.length === 1 ? "" : "s"}</div>
-        <div class="kpi-sub">${porkList.map((r) => esc(r.name.replace("Sodexo ", "").replace("Ravintola ", ""))).join(", ") || "None"}</div>
-      </div>
-    `;
-  }
-
   function renderDailyView(restaurants) {
     const day = state.selectedView;
     const safeRests = [];
@@ -474,11 +413,6 @@
     document.getElementById("safe-count-badge").textContent = `${safeRests.length} restaurant${safeRests.length === 1 ? "" : "s"}`;
     document.getElementById("pork-count-badge").textContent = `${porkRests.length} restaurant${porkRests.length === 1 ? "" : "s"}`;
 
-    const jumpSafe = document.getElementById("jump-safe");
-    const jumpPork = document.getElementById("jump-pork");
-    if (jumpSafe) jumpSafe.textContent = `🌿 Pork-Free (${safeRests.length})`;
-    if (jumpPork) jumpPork.textContent = `🥓 Pork Mains (${porkRests.length})`;
-
     const safeBody = document.getElementById("safe-table-body");
     safeBody.innerHTML = safeRests.length
       ? safeRests.map((r) => renderRestaurantRow(r, r.days?.[day], false)).join("")
@@ -488,8 +422,6 @@
     porkBody.innerHTML = porkRests.length
       ? porkRests.map((r) => renderRestaurantRow(r, r.days?.[day], true)).join("")
       : `<tr><td colspan="3" class="empty-row-cell">Great news! No restaurants serve pork in main courses on ${esc(day)}.</td></tr>`;
-
-    renderSummaryStrip(restaurants, safeRests, porkRests);
   }
 
   function renderWeeklyMatrix(restaurants) {
@@ -560,7 +492,6 @@
       .join("");
 
     table.innerHTML = head + `<tbody>${rows}</tbody>`;
-    renderSummaryStrip(restaurants, [], []);
   }
 
   function openDishModal(dishId) {
@@ -656,16 +587,13 @@
 
     const dailyEl = document.getElementById("daily-view");
     const weeklyEl = document.getElementById("weekly-view");
-    const quickJumps = document.getElementById("quick-jumps");
 
     if (state.selectedView === "WEEKLY") {
       dailyEl.classList.add("hidden");
-      if (quickJumps) quickJumps.classList.add("hidden");
       weeklyEl.classList.remove("hidden");
       renderWeeklyMatrix(restaurants);
     } else {
       weeklyEl.classList.add("hidden");
-      if (quickJumps) quickJumps.classList.remove("hidden");
       dailyEl.classList.remove("hidden");
       renderDailyView(restaurants);
     }

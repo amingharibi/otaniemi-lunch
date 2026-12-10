@@ -9060,5 +9060,256 @@
         "ai_verdict": "ok"
       }
     ]
+  },
+  "ai1:mixed / other:silakkapihvit tillikermaviiliä valkosipuliperunaa resepti": {
+    "url": "https://kotiliesi.fi/wp-content/uploads/2011/10/silakkapihvit-768x432.jpg",
+    "source": "Kotiliesi.fi",
+    "query": "silakkapihvit",
+    "matched_title": "Perinteiset silakkapihvit",
+    "matched_keywords": [
+      "silakkapihvit"
+    ],
+    "ai_score": 39.5,
+    "ai_dish_sim": 0.29,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2011/10/silakkapihvit-768x432.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "silakkapihvit",
+        "matched_title": "Perinteiset silakkapihvit",
+        "matched_keywords": [
+          "silakkapihvit"
+        ],
+        "ai_score": 39.5,
+        "ai_dish_sim": 0.29,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2020/11/MArtat_silakkapihviburgerit_uunipaatit_vaaka_H-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "silakkapihvit",
+        "matched_title": "Silakkapihviburgerit",
+        "matched_keywords": [
+          "silakkapihvit"
+        ],
+        "ai_score": 34.31,
+        "ai_dish_sim": 0.271,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2024/03/marttaliitto_tasty_trip_to_finland_silakkapihvit_vaaka_h-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "silakkapihvit",
+        "matched_title": "Perinteiset silakkapihvit",
+        "matched_keywords": [
+          "silakkapihvit"
+        ],
+        "ai_score": 32.19,
+        "ai_dish_sim": 0.213,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2009/11/kermaiset-silakkapihvit-768x432.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "silakkapihvit",
+        "matched_title": "Kermaiset silakkapihvit",
+        "matched_keywords": [
+          "silakkapihvit"
+        ],
+        "ai_score": 31.3,
+        "ai_dish_sim": 0.251,
+        "ai_verdict": "ok"
+      }
+    ]
+  },
+  "ai1:veg:vegetarian:kvinoa kasvispihvit tzatzkia bataattilohkoja resepti": {
+    "url": "https://www.martat.fi/wp-content/uploads/2020/03/MARTAT_kasvispihvit_vaaka_H-768x512.jpg",
+    "source": "Martat.fi",
+    "query": "kvinoa",
+    "matched_title": "Herne-kvinoapihvit",
+    "matched_keywords": [
+      "kvinoa"
+    ],
+    "ai_score": 38.96,
+    "ai_dish_sim": 0.315,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2020/03/MARTAT_kasvispihvit_vaaka_H-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "kvinoa",
+        "matched_title": "Herne-kvinoapihvit",
+        "matched_keywords": [
+          "kvinoa"
+        ],
+        "ai_score": 38.96,
+        "ai_dish_sim": 0.315,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2023/01/martat_fazer_kaura_reseptikuvaukset_kasvispihvit_kauratsatsiki_vaaka_h-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Kauraiset kasvispihvit",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 38.16,
+        "ai_dish_sim": 0.303,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.martat.fi/wp-content/uploads/2026/01/marttaliitto_apetit_kasvispihvit_paprikakastike_2_vaaka_h-768x512.jpg",
+        "source": "Martat.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Kasvispihvit ja paprikakastike",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 34.12,
+        "ai_dish_sim": 0.282,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2025/09/maailman-parhaat-kasvispihvit-vaaka-768x512.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "kasvispihvit",
+        "matched_title": "Maailman parhaat kasvispihvit",
+        "matched_keywords": [
+          "kasvispihvit"
+        ],
+        "ai_score": 33.89,
+        "ai_dish_sim": 0.302,
+        "ai_verdict": "ok"
+      }
+    ]
+  },
+  "ai1:fish / seafood:lohi avocado nuudelisalaattia resepti": {
+    "url": "https://kotiliesi.fi/wp-content/uploads/2026/09/misolohi-vaaka-768x512.jpg",
+    "source": "Kotiliesi.fi",
+    "query": "lohi",
+    "matched_title": "Misolohi",
+    "matched_keywords": [
+      "lohi"
+    ],
+    "ai_score": 32.06,
+    "ai_dish_sim": 0.223,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2026/09/misolohi-vaaka-768x512.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "lohi",
+        "matched_title": "Misolohi",
+        "matched_keywords": [
+          "lohi"
+        ],
+        "ai_score": 32.06,
+        "ai_dish_sim": 0.223,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.skinnytaste.com/wp-content/uploads/2022/10/Lemony-Hearts-of-Palm-and-Avocado-Salad-2-500x750.jpg",
+        "source": "Skinnytaste",
+        "query": "salmon avocado noodle",
+        "matched_title": "Lemony Hearts of Palm Salad with Avocado",
+        "matched_keywords": [
+          "avocado"
+        ],
+        "ai_score": 31.89,
+        "ai_dish_sim": 0.247,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://kotiliesi.fi/wp-content/uploads/2025/12/jaakellarin_lohi_vaaka_preview-768x512.jpg",
+        "source": "Kotiliesi.fi",
+        "query": "lohi",
+        "matched_title": "Jääkellarin lohi",
+        "matched_keywords": [
+          "lohi"
+        ],
+        "ai_score": 31.79,
+        "ai_dish_sim": 0.23,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.skinnytaste.com/wp-content/uploads/2019/01/Open-Faced-Tuna-Sandwich-7-550x825.jpg",
+        "source": "Skinnytaste",
+        "query": "salmon avocado noodle",
+        "matched_title": "Open Faced Tuna Sandwich with Avocado",
+        "matched_keywords": [
+          "avocado"
+        ],
+        "ai_score": 30.33,
+        "ai_dish_sim": 0.246,
+        "ai_verdict": "ok"
+      }
+    ]
+  },
+  "ai1:chicken:appelsiini broileria riisiä gratinoitua resepti": {
+    "url": "https://www.skinnytaste.com/wp-content/uploads/2014/03/Orange-Chicken-7-550x825.jpg",
+    "source": "Skinnytaste",
+    "query": "orange chicken",
+    "matched_title": "Orange Chicken Recipe",
+    "matched_keywords": [
+      "orange",
+      "chicken"
+    ],
+    "ai_score": 41.76,
+    "ai_dish_sim": 0.339,
+    "ai_verdict": "ok",
+    "candidates": [
+      {
+        "url": "https://www.skinnytaste.com/wp-content/uploads/2014/03/Orange-Chicken-7-550x825.jpg",
+        "source": "Skinnytaste",
+        "query": "orange chicken",
+        "matched_title": "Orange Chicken Recipe",
+        "matched_keywords": [
+          "orange",
+          "chicken"
+        ],
+        "ai_score": 41.76,
+        "ai_dish_sim": 0.339,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.recipetineats.com/tachyon/2026/06/Orange-chicken-0.jpg?fit=900%2C1350",
+        "source": "RecipeTinEats",
+        "query": "orange chicken",
+        "matched_title": "Chinese Orange Chicken",
+        "matched_keywords": [
+          "orange",
+          "chicken"
+        ],
+        "ai_score": 41.09,
+        "ai_dish_sim": 0.324,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.skinnytaste.com/wp-content/uploads/2026/07/Feta-Marinated-Chicken-14-550x825.jpg",
+        "source": "Skinnytaste",
+        "query": "orange chicken",
+        "matched_title": "Feta-Brined Chicken Bowls with Salad Shirazi",
+        "matched_keywords": [
+          "chicken"
+        ],
+        "ai_score": 29.13,
+        "ai_dish_sim": 0.21,
+        "ai_verdict": "ok"
+      },
+      {
+        "url": "https://www.skinnytaste.com/wp-content/uploads/2026/01/Thai-Chicken-Salad-4-550x827.jpg",
+        "source": "Skinnytaste",
+        "query": "orange chicken",
+        "matched_title": "Thai-Inspired Chicken Salad (High Protein)",
+        "matched_keywords": [
+          "chicken"
+        ],
+        "ai_score": 27.85,
+        "ai_dish_sim": 0.214,
+        "ai_verdict": "ok"
+      }
+    ]
   }
 }
